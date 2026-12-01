@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Press_Start_2P } from "next/font/google";
 import "./globals.css";
 
@@ -75,6 +76,16 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-title" content="Frogsy" />
         <meta name="format-detection" content="telephone=no" />
         <meta name="mobile-web-app-capable" content="yes" />
+
+        <script>
+          {`window.dataLayer = window.dataLayer || [];
+            function gtag(){window.dataLayer.push(arguments);}
+            gtag('js', new Date());`}
+        </script>
+        <Script
+          src="https://www.googletagmanager.com/gtm.js?id=GTM-WF76KLBN"
+          strategy="afterInteractive"
+        />
 
         <script
           dangerouslySetInnerHTML={{
