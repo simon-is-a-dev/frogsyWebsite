@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState, useMemo } from "react";
+import { Suspense, useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../supabaseClient";
 import dynamic from "next/dynamic";
@@ -34,9 +34,17 @@ interface WeightEntry {
   notes: string | null;
 }
 
+const formatWeightDate = (dateString: string, includeYear = false, includeWeekday = false) => {
+  const date = new Date(`${dateString}T00:00:00`);
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.getMonth()];
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
+  const formattedDate = `${month} ${date.getDate()}${includeYear ? `, ${date.getFullYear()}` : ""}`;
+  return includeWeekday ? `${weekday}, ${formattedDate}` : formattedDate;
+};
+
 function WeightTrackerContent() {
   const [entries, setEntries] = useState<WeightEntry[]>([]);
-  const [userId, setUserId] = useState<string | null>(null);
+  const userIdRef = useRef<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,37 +67,45 @@ function WeightTrackerContent() {
   const [dateInput, setDateInput] = useState<string>(todayLocal);
 
   useEffect(() => {
-    const getUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        setUserId(user.id);
-        fetchEntries(user.id);
-        setCheckingAuth(false);
-      } else {
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (!session?.user) {
         router.push("/login");
+      } else if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+        userIdRef.current = session.user.id;
+        setCheckingAuth(false);
+        void fetchEntries(session.user.id, () => active);
       }
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
     };
-    getUser();
   }, [router]);
 
-  const fetchEntries = async (uid: string) => {
-    const { data, error } = await supabase
-      .from("weight_entries")
-      .select("*")
-      .eq("user_id", uid)
-      .order("target_date", { ascending: true });
+  const fetchEntries = async (uid: string, isActive: () => boolean = () => true) => {
+    try {
+      const { data, error } = await supabase
+        .from("weight_entries")
+        .select("*")
+        .eq("user_id", uid)
+        .order("target_date", { ascending: true });
 
-    if (error) {
-      console.error("Error fetching weight entries:", error);
-    } else {
-      setEntries(data || []);
+      if (!isActive()) return;
+      if (error) {
+        console.error("Error fetching weight entries:", error);
+      } else {
+        setEntries(data || []);
+      }
+    } catch (error) {
+      if (isActive()) console.error("Error fetching weight entries:", error);
     }
   };
 
   const handleAddWeight = async (e: React.FormEvent) => {
     e.preventDefault();
+    const userId = userIdRef.current;
     if (!userId) return;
 
     let weightNum = parseFloat(weightInput);
@@ -106,32 +122,33 @@ function WeightTrackerContent() {
     setError(null);
     setSuccess(null);
 
-    const { error: upsertError } = await supabase
-      .from("weight_entries")
-      .upsert(
-        [
-          {
-            user_id: userId,
-            target_date: dateInput,
-            weight: weightNum,
-            notes: notesInput.trim() === "" ? null : notesInput.trim(),
-          },
-        ],
-        { onConflict: "user_id,target_date" }
-      );
+    try {
+      const { error: upsertError } = await supabase
+        .from("weight_entries")
+        .upsert(
+          [
+            {
+              user_id: userId,
+              target_date: dateInput,
+              weight: weightNum,
+              notes: notesInput.trim() === "" ? null : notesInput.trim(),
+            },
+          ],
+          { onConflict: "user_id,target_date" }
+        );
 
-    if (upsertError) {
-      console.error(upsertError);
-      setError("Failed to save weight. Please try again.");
-    } else {
+      if (upsertError) throw upsertError;
       setSuccess("Weight logged successfully!");
       setWeightInput("");
       setNotesInput("");
       fetchEntries(userId);
       setTimeout(() => setSuccess(null), 3000);
+    } catch (error) {
+      console.error("Failed to save weight:", error);
+      setError("Failed to save weight. Please try again.");
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -158,10 +175,7 @@ function WeightTrackerContent() {
           : Number(entry.weight.toFixed(1));
 
       return {
-        date: new Date(entry.target_date).toLocaleDateString([], {
-          month: "short",
-          day: "numeric",
-        }),
+        date: formatWeightDate(entry.target_date),
         weight: displayWeight,
       };
     });
@@ -263,6 +277,7 @@ function WeightTrackerContent() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1rem' }}>
               <div>
                 <label
+                  htmlFor="weight-target-date"
                   style={{
                     display: 'block',
                     marginBottom: '0.5rem',
@@ -274,6 +289,7 @@ function WeightTrackerContent() {
                   Date
                 </label>
                 <input
+                  id="weight-target-date"
                   type="date"
                   value={dateInput}
                   onChange={(e) => setDateInput(e.target.value)}
@@ -282,6 +298,7 @@ function WeightTrackerContent() {
               </div>
               <div>
                 <label
+                  htmlFor="weight-value"
                   style={{
                     display: 'block',
                     marginBottom: '0.5rem',
@@ -293,6 +310,7 @@ function WeightTrackerContent() {
                   Weight ({unit})
                 </label>
                 <input
+                  id="weight-value"
                   type="number"
                   step="0.1"
                   value={weightInput}
@@ -305,6 +323,7 @@ function WeightTrackerContent() {
 
             <div style={{ marginBottom: '1rem' }}>
               <label
+                htmlFor="weight-notes"
                 style={{
                   display: 'block',
                   marginBottom: '0.5rem',
@@ -316,6 +335,7 @@ function WeightTrackerContent() {
                 Notes (optional)
               </label>
               <textarea
+                id="weight-notes"
                 value={notesInput}
                 onChange={(e) => setNotesInput(e.target.value)}
                 style={{ resize: "vertical" }}
@@ -378,15 +398,7 @@ function WeightTrackerContent() {
                           marginTop: "2px",
                         }}
                       >
-                        {new Date(entry.target_date).toLocaleDateString(
-                          undefined,
-                          {
-                            weekday: "short",
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          }
-                        )}
+                        {formatWeightDate(entry.target_date, true, true)}
                       </div>
                       {entry.notes && (
                         <div

@@ -14,6 +14,11 @@ interface PainEntry {
   created_at?: string | null;
 }
 
+const formatPainDate = (dateString: string) => {
+  const date = new Date(`${dateString}T00:00:00`);
+  return `${date.getMonth() + 1}/${date.getDate()}/${date.getFullYear()}`;
+};
+
 // Aggregated statistics for the trends header
 interface Stats {
   averageAll: number | null;
@@ -250,6 +255,229 @@ function splitBadges(stats: Stats) {
   return { unlocked, locked };
 }
 
+function TrendsSummary({ stats }: { stats: Stats }) {
+  return (
+    <div className="mb-lg">
+      <h3>Summary</h3>
+      <div className="trends-summary-grid">
+        <div className="summary-card">
+          <div className="summary-label">Entries</div>
+          <div className="summary-value">{stats.totalEntries}</div>
+        </div>
+        <div className="summary-card">
+          <div className="summary-label">Avg (all)</div>
+          <div className="summary-value">{stats.averageAll !== null ? stats.averageAll.toFixed(1) : "–"}</div>
+        </div>
+        <div className="summary-card">
+          <div className="summary-label">Avg (30 days)</div>
+          <div className="summary-value">{stats.average30 !== null ? stats.average30.toFixed(1) : "–"}</div>
+        </div>
+        <div className="summary-card">
+          <div className="summary-label">Current streak</div>
+          <div className="summary-value">{stats.currentStreak} days</div>
+        </div>
+        <div className="summary-card">
+          <div className="summary-label">Best streak</div>
+          <div className="summary-value">{stats.longestStreak} days</div>
+        </div>
+        <div className="summary-card">
+          <div className="summary-label">Pain‑free days</div>
+          <div className="summary-value">{stats.painFreeDays}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type TrendRange = "30" | "90" | "all";
+
+function PainHistoryChart({
+  loading,
+  chartData,
+  chartWidth,
+  range,
+  onRangeChange,
+}: {
+  loading: boolean;
+  chartData: Array<{ date: string; pain: number }>;
+  chartWidth: number;
+  range: TrendRange;
+  onRangeChange: (value: TrendRange) => void;
+}) {
+  const ranges: Array<{ value: TrendRange; label: string }> = [
+    { value: "30", label: "30 days" },
+    { value: "90", label: "90 days" },
+    { value: "all", label: "All time" },
+  ];
+
+  return (
+    <div className="mb-lg">
+      <div className="trends-chart-header">
+        <h3 style={{ marginBottom: 0 }}>Pain over time</h3>
+        <div className="trends-range-controls">
+          {ranges.map(({ value, label }) => (
+            <button
+              key={value}
+              className="btn-secondary"
+              style={{ opacity: range === value ? 1 : 0.6 }}
+              onClick={() => onRangeChange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="trends-chart trends-chart-line">
+        {loading ? (
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            Loading chart...
+          </div>
+        ) : chartData.length === 0 ? (
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            No data yet. Log some pain levels to see trends.
+          </div>
+        ) : (
+          <div className="trends-chart-inner" style={{ display: "flex", justifyContent: "center", width: "100%" }}>
+            <LineChart width={chartWidth} height={260} data={chartData} margin={{ left: -35, right: 10, top: 5, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
+              <YAxis
+                domain={[0, 10]}
+                tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }}
+                ticks={[0, 2, 4, 6, 8, 10]}
+              />
+              <Tooltip />
+              <Line
+                type="monotone"
+                dataKey="pain"
+                stroke="#2D5A4D"
+                strokeWidth={2}
+                dot={{ r: 2 }}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function WeekdayAverageChart({
+  loading,
+  weekdayAverages,
+  chartWidth,
+}: {
+  loading: boolean;
+  weekdayAverages: Array<{ weekday: string; avg: number }>;
+  chartWidth: number;
+}) {
+  return (
+    <div className="mb-lg">
+      <h3>Average by weekday</h3>
+      <div className="trends-chart trends-chart-bar">
+        {loading ? (
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            Loading chart...
+          </div>
+        ) : weekdayAverages.length === 0 ? (
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            No data yet.
+          </div>
+        ) : (
+          <div className="trends-chart-inner" style={{ display: "flex", justifyContent: "center", width: "100%" }}>
+            <BarChart width={chartWidth} height={220} data={weekdayAverages} margin={{ left: -35, right: 10, top: 5, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="weekday" tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
+              <YAxis domain={[0, 10]} tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
+              <Tooltip />
+              <Bar dataKey="avg" fill="#4A7C8C" />
+            </BarChart>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PainCalendar({ loading, entries }: { loading: boolean; entries: PainEntry[] }) {
+  return (
+    <div className="mb-lg">
+      <h3>Pain calendar</h3>
+      <p className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+        Last 12 weeks of pain levels at a glance.
+      </p>
+      {loading ? (
+        <div className="heat-map-container">
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            Loading...
+          </div>
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="heat-map-container">
+          <div className="text-center" style={{ paddingTop: "3rem" }}>
+            No data yet.
+          </div>
+        </div>
+      ) : (
+        <HeatMap entries={entries} />
+      )}
+    </div>
+  );
+}
+
+function BadgeCollection({
+  unlocked,
+  locked,
+}: {
+  unlocked: BadgeDefinition[];
+  locked: BadgeDefinition[];
+}) {
+  return (
+    <div className="mb-lg">
+      <h3>Badges</h3>
+      <p className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+        Badges are earned automatically from your logging habits.
+      </p>
+      <div className="badges-grid">
+        {unlocked.map((badge) => (
+          <div key={badge.id} className="badge-card badge-card-unlocked">
+            <div className="badge-icon">{badge.icon}</div>
+            <div className="badge-name">{badge.name}</div>
+            <div className="badge-desc">{badge.description}</div>
+          </div>
+        ))}
+        {locked.map((badge) => (
+          <div key={badge.id} className="badge-card badge-card-locked">
+            <div className="badge-icon">🔒</div>
+            <div className="badge-name">{badge.name}</div>
+            <div className="badge-desc">{badge.description}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RecentLogs({ entries }: { entries: Array<{ painDate: string; dateLabel: string; level: number }> }) {
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="mb-lg">
+      <h3>Recent logs</h3>
+      <ul className="recent-list">
+        {entries.map((item) => (
+          <li key={item.painDate}>
+            <span>{item.dateLabel}</span>
+            <span>Level {item.level}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Main trends page component
 export default function TrendsPage() {
   // Raw entries and auth state
@@ -266,44 +494,56 @@ export default function TrendsPage() {
 
   // Ensure user is authenticated; otherwise redirect to login
   useEffect(() => {
+    let active = true;
     const getUser = async () => {
       const {
         data: { user },
       } = await supabase.auth.getUser();
+      if (!active) return;
       if (!user) {
         router.push("/login");
         return;
       }
       setUserId(user.id);
     };
-    getUser();
+    void getUser();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   // Fetch all pain entries for the authenticated user
   useEffect(() => {
+    let active = true;
     const fetchEntries = async () => {
       if (!userId) return;
       setLoading(true);
       setError(null);
 
-      const { data, error } = await supabase
-        .from("pain_entries")
-        .select("pain_date, pain_level, created_at")
-        .eq("user_id", userId)
-        .order("pain_date", { ascending: true });
+      try {
+        const { data, error } = await supabase
+          .from("pain_entries")
+          .select("pain_date, pain_level, created_at")
+          .eq("user_id", userId)
+          .order("pain_date", { ascending: true });
 
-      if (error) {
-        console.error(error);
-        setError("Failed to load pain history.");
-        setLoading(false);
-        return;
+        if (!active) return;
+        if (error) {
+          console.error(error);
+          setError("Failed to load pain history.");
+          return;
+        }
+
+        setEntries((data ?? []) as PainEntry[]);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setEntries((data ?? []) as PainEntry[]);
-      setLoading(false);
     };
 
-    fetchEntries();
+    void fetchEntries();
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   // Update chart width to fill container
@@ -323,9 +563,12 @@ export default function TrendsPage() {
     };
 
     // Small delay to ensure DOM is ready
-    setTimeout(updateChartWidth, 100);
+    const timeoutId = window.setTimeout(updateChartWidth, 100);
     window.addEventListener("resize", updateChartWidth);
-    return () => window.removeEventListener("resize", updateChartWidth);
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("resize", updateChartWidth);
+    };
   }, []);
 
   // Entries filtered by selected time range for the main line chart
@@ -357,7 +600,7 @@ export default function TrendsPage() {
 
   // Shape data for pain-over-time line chart
   const chartData = filteredEntries.map((e) => ({
-    date: new Date(e.pain_date + "T00:00:00").toLocaleDateString(),
+    date: formatPainDate(e.pain_date),
     pain: e.pain_level,
   }));
 
@@ -385,7 +628,8 @@ export default function TrendsPage() {
       .slice(-10)
       .reverse()
       .map((e) => ({
-        dateLabel: new Date(e.pain_date + "T00:00:00").toLocaleDateString(),
+        painDate: e.pain_date,
+        dateLabel: formatPainDate(e.pain_date),
         level: e.pain_level,
       }));
   }, [entries]);
@@ -421,199 +665,24 @@ export default function TrendsPage() {
 
         {error && <div className="error-message mb-md">{error}</div>}
 
-        {/* Summary stats grid */}
-        <div className="mb-lg">
-          <h3>Summary</h3>
-          <div className="trends-summary-grid">
-            <div className="summary-card">
-              <div className="summary-label">Entries</div>
-              <div className="summary-value">{stats.totalEntries}</div>
-            </div>
-            <div className="summary-card">
-              <div className="summary-label">Avg (all)</div>
-              <div className="summary-value">
-                {stats.averageAll !== null ? stats.averageAll.toFixed(1) : "–"}
-              </div>
-            </div>
-            <div className="summary-card">
-              <div className="summary-label">Avg (30 days)</div>
-              <div className="summary-value">
-                {stats.average30 !== null ? stats.average30.toFixed(1) : "–"}
-              </div>
-            </div>
-            <div className="summary-card">
-              <div className="summary-label">Current streak</div>
-              <div className="summary-value">{stats.currentStreak} days</div>
-            </div>
-            <div className="summary-card">
-              <div className="summary-label">Best streak</div>
-              <div className="summary-value">{stats.longestStreak} days</div>
-            </div>
-            <div className="summary-card">
-              <div className="summary-label">Pain‑free days</div>
-              <div className="summary-value">{stats.painFreeDays}</div>
-            </div>
-          </div>
-        </div>
+        <TrendsSummary stats={stats} />
+        <PainHistoryChart
+          loading={loading}
+          chartData={chartData}
+          chartWidth={chartWidth}
+          range={range}
+          onRangeChange={setRange}
+        />
 
-        
+        <WeekdayAverageChart
+          loading={loading}
+          weekdayAverages={weekdayAverages}
+          chartWidth={chartWidth}
+        />
+        <PainCalendar loading={loading} entries={entries} />
 
-        {/* Pain over time line chart with range controls */}
-        <div className="mb-lg">
-          <div className="trends-chart-header">
-            <h3 style={{ marginBottom: 0 }}>Pain over time</h3>
-            <div className="trends-range-controls">
-              <button
-                className="btn-secondary"
-                style={{
-                  opacity: range === "30" ? 1 : 0.6,
-                }}
-                onClick={() => setRange("30")}
-              >
-                30 days
-              </button>
-              <button
-                className="btn-secondary"
-                style={{
-                  opacity: range === "90" ? 1 : 0.6,
-                }}
-                onClick={() => setRange("90")}
-              >
-                90 days
-              </button>
-              <button
-                className="btn-secondary"
-                style={{
-                  opacity: range === "all" ? 1 : 0.6,
-                }}
-                onClick={() => setRange("all")}
-              >
-                All time
-              </button>
-            </div>
-          </div>
-
-          <div className="trends-chart trends-chart-line">
-            {loading ? (
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                Loading chart...
-              </div>
-            ) : chartData.length === 0 ? (
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                No data yet. Log some pain levels to see trends.
-              </div>
-            ) : (
-              <div className="trends-chart-inner" style={{ display: "flex", justifyContent: "center", width: "100%" }}>
-                <LineChart width={chartWidth} height={260} data={chartData} margin={{ left: -35, right: 10, top: 5, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="date" tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
-                  <YAxis
-                    domain={[0, 10]}
-                    tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }}
-                    ticks={[0, 2, 4, 6, 8, 10]}
-                  />
-                  <Tooltip />
-                  <Line
-                    type="monotone"
-                    dataKey="pain"
-                    stroke="#2D5A4D"
-                    strokeWidth={2}
-                    dot={{ r: 2 }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Average pain by weekday bar chart */}
-        <div className="mb-lg">
-          <h3>Average by weekday</h3>
-          <div className="trends-chart trends-chart-bar">
-            {loading ? (
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                Loading chart...
-              </div>
-            ) : weekdayAverages.length === 0 ? (
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                No data yet.
-              </div>
-            ) : (
-              <div className="trends-chart-inner" style={{ display: "flex", justifyContent: "center", width: "100%" }}>
-                <BarChart width={chartWidth} height={220} data={weekdayAverages} margin={{ left: -35, right: 10, top: 5, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="weekday" tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
-                  <YAxis domain={[0, 10]} tick={{ fontSize: 7, fontFamily: "'Press Start 2P', monospace" }} />
-                  <Tooltip />
-                  <Bar dataKey="avg" fill="#4A7C8C" />
-                </BarChart>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Heat map visualization */}
-        <div className="mb-lg">
-          <h3>Pain calendar</h3>
-          <p className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-            Last 12 weeks of pain levels at a glance.
-          </p>
-          {loading ? (
-            <div className="heat-map-container">
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                Loading...
-              </div>
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="heat-map-container">
-              <div className="text-center" style={{ paddingTop: "3rem" }}>
-                No data yet.
-              </div>
-            </div>
-          ) : (
-            <HeatMap entries={entries} />
-          )}
-        </div>
-
-        {/* Badge collection grid */}
-        <div className="mb-lg">
-          <h3>Badges</h3>
-          <p className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-            Badges are earned automatically from your logging habits.
-          </p>
-          <div className="badges-grid">
-            {unlocked.map((badge) => (
-              <div key={badge.id} className="badge-card badge-card-unlocked">
-                <div className="badge-icon">{badge.icon}</div>
-                <div className="badge-name">{badge.name}</div>
-                <div className="badge-desc">{badge.description}</div>
-              </div>
-            ))}
-            {locked.map((badge) => (
-              <div key={badge.id} className="badge-card badge-card-locked">
-                <div className="badge-icon">🔒</div>
-                <div className="badge-name">{badge.name}</div>
-                <div className="badge-desc">{badge.description}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Simple recent entries list as a fallback / quick view */}
-        {recentEntries.length > 0 && (
-          <div className="mb-lg">
-            <h3>Recent logs</h3>
-            <ul className="recent-list">
-              {recentEntries.map((item, idx) => (
-                <li key={idx}>
-                  <span>{item.dateLabel}</span>
-                  <span>Level {item.level}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <BadgeCollection unlocked={unlocked} locked={locked} />
+        <RecentLogs entries={recentEntries} />
       </div>
     </div>
   );

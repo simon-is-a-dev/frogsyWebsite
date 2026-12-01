@@ -22,6 +22,5 @@ export const DISEASES = [
   "Postural Orthostatic Tachycardia Syndrome",
   "Irritable Bowel Syndrome",
   "Temporomandibular Joint Disorder",
-  "Migraine",
-  "Not sure"
+  "Migraine"
 ];

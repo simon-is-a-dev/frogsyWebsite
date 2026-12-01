@@ -1,20 +1,39 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../supabaseClient";
 import NotificationManager from "../components/NotificationManager";
-import MedicationManager from "../components/MedicationManager";
-import DiagnosisManager from "../components/DiagnosisManager";
+import ProfileManager from "../components/ProfileManager";
+import ModalDialog from "../components/ModalDialog";
+import { formatGenderIdentity, getAgeFromDateOfBirth } from "../utils/patientProfile";
 
 const DEVELOPER_EMAIL = "simonswart91@gmail.com";
 const GMAIL_COMPOSE_URL = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(DEVELOPER_EMAIL)}&su=${encodeURIComponent("Frogsy feedback")}`;
+
+function downloadCsv(content: string, fileName: string) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
 
 function SettingsPageContent() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [exportingProfile, setExportingProfile] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -29,8 +48,10 @@ function SettingsPageContent() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const getUser = async () => {
       const { data: { user } } = await supabase.auth.getUser();
+      if (!active) return;
       if (user) {
         setUserId(user.id);
         setUserEmail(user.email ?? null);
@@ -39,7 +60,10 @@ function SettingsPageContent() {
         router.push("/login");
       }
     };
-    getUser();
+    void getUser();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleExportCSV = async () => {
@@ -72,22 +96,53 @@ function SettingsPageContent() {
       });
 
       const csvContent = csvRows.join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute(
-        "download",
+      downloadCsv(
+        csvContent,
         `frogsy_data_export_${new Date().toISOString().split("T")[0]}.csv`
       );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
     } catch (err) {
       console.error("Export failed:", err);
       alert("Failed to export data. Please try again.");
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleExportProfileCSV = async () => {
+    if (!userId) return;
+    setExportingProfile(true);
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("date_of_birth, gender_identity, allergies")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new Error("Patient profile was not found.");
+
+      const dateOfBirth = data.date_of_birth ? String(data.date_of_birth) : "";
+      const age = dateOfBirth ? getAgeFromDateOfBirth(dateOfBirth) : null;
+      const values = [
+        dateOfBirth,
+        age === null ? "" : String(age),
+        data.gender_identity ? formatGenderIdentity(data.gender_identity) : "",
+        data.allergies ?? "",
+      ];
+      const escapeCsvValue = (value: string) => `"${value.replace(/"/g, '""')}"`;
+      const csvContent = [
+        ["Date of Birth", "Age", "Gender", "Allergies"].map(escapeCsvValue).join(","),
+        values.map(escapeCsvValue).join(","),
+      ].join("\n");
+      downloadCsv(
+        csvContent,
+        `frogsy_profile_export_${new Date().toISOString().split("T")[0]}.csv`
+      );
+    } catch (err) {
+      console.error("Profile export failed:", err);
+      alert("Failed to export profile data. Please try again.");
+    } finally {
+      setExportingProfile(false);
     }
   };
 
@@ -109,12 +164,18 @@ function SettingsPageContent() {
         setIsDeleting(false);
         return;
       }
-      await Promise.all([
+      const deleteResults = await Promise.all([
         supabase.from("pain_entries").delete().eq("user_id", userId),
         supabase.from("user_notification_preferences").delete().eq("user_id", userId),
         supabase.from("push_subscriptions").delete().eq("user_id", userId),
       ]);
-      await supabase.auth.signOut();
+      if (deleteResults.some(({ error }) => error)) {
+        setDeleteError("Some account data could not be deleted. Please try again.");
+        setIsDeleting(false);
+        return;
+      }
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
       router.push("/login");
     } catch (err) {
       console.error("Deletion failed:", err);
@@ -132,115 +193,114 @@ function SettingsPageContent() {
   }
 
   return (
-    <div className="container">
-      <div className="card">
-        <div className="settings-header settings-dashboard-header">
+    <div className="container settings-page">
+      <div className="card settings-shell">
+        <header className="settings-header settings-dashboard-header">
           <div>
             <div className="settings-eyebrow">FROGSY CONTROL ROOM</div>
-            <h2>Settings</h2>
+            <h1>Settings</h1>
             <p className="settings-intro">Manage your care routine, reminders, account, and data.</p>
           </div>
-          <button
-            onClick={() => router.push("/main")}
-            className="btn-secondary"
-            style={{ fontSize: "var(--text-xs)", padding: "5px 15px", flexShrink: 0 }}
-          >
-            Back to log
-          </button>
-        </div>
+          <div className="settings-header-actions">
+            <button type="button" onClick={() => router.push("/main")} className="btn-secondary">
+              Back to log
+            </button>
+          </div>
+        </header>
 
         <div className="settings-dashboard">
-          <section className="settings-section" aria-labelledby="treatment-heading">
+          <section className="settings-panel settings-panel--profile" aria-labelledby="account-heading">
             <div className="settings-section-heading">
               <span className="settings-section-number">01</span>
               <div>
-                <h3 id="treatment-heading">Treatment</h3>
-                <p>Keep your medications and diagnoses up to date.</p>
+                <h2 id="account-heading">Patient profile</h2>
+                <p>Keep your personal health details current.</p>
               </div>
             </div>
-            <MedicationManager userId={userId} />
-            <div className="settings-subsection">
-              <DiagnosisManager userId={userId} />
+            {userId && <ProfileManager userId={userId} key={userId} />}
+            <div className="settings-info-row">
+              <span className="settings-info-label">Signed in as</span>
+              <strong>{userEmail}</strong>
+            </div>
+            <div className="settings-account-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => window.open(GMAIL_COMPOSE_URL, "_blank", "noopener,noreferrer")}
+              >
+                Contact the developer
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await supabase.auth.signOut();
+                  router.push("/login");
+                }}
+                className="btn-secondary settings-sign-out"
+              >
+                Sign Out
+              </button>
             </div>
           </section>
 
-          <section className="settings-section" aria-labelledby="reminders-heading">
+          <section className="settings-panel" aria-labelledby="reminders-heading">
             <div className="settings-section-heading">
               <span className="settings-section-number">02</span>
               <div>
-                <h3 id="reminders-heading">Daily reminders</h3>
+                <h2 id="reminders-heading">Daily reminders</h2>
                 <p>Choose whether Frogsy reminds you to check in.</p>
               </div>
             </div>
             <NotificationManager userId={userId} key={userId || "anonymous"} />
           </section>
 
-          <section className="settings-section" aria-labelledby="account-heading">
+          <Link href="/treatment" className="settings-panel settings-treatment-card" aria-labelledby="treatment-heading">
             <div className="settings-section-heading">
               <span className="settings-section-number">03</span>
               <div>
-                <h3 id="account-heading">Account</h3>
-                <p>Your account details and a direct line to the developer.</p>
+                <h2 id="treatment-heading">Care &amp; treatment</h2>
+                <p>Manage medications, diagnoses, and the links between them.</p>
               </div>
             </div>
-            <div className="settings-info-row">
-              <span className="settings-info-label">Signed in as</span>
-              <strong>{userEmail}</strong>
+            <div className="settings-treatment-content">
+              <span className="settings-treatment-icon" aria-hidden="true">💊</span>
+              <span>Open your treatment dashboard</span>
+              <span className="settings-treatment-arrow" aria-hidden="true">→</span>
             </div>
-            <div className="settings-contact-block">
-              <div>
-                <h4>Contact the developer</h4>
-                <p>Questions, ideas, or something not working right?</p>
-                <p className="settings-contact-address">{DEVELOPER_EMAIL}</p>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => window.open(GMAIL_COMPOSE_URL, "_blank", "noopener,noreferrer")}
-              >
-                Open Gmail
-              </button>
-            </div>
-            <button
-              onClick={async () => {
-                await supabase.auth.signOut();
-                router.push("/login");
-              }}
-              className="btn-secondary settings-sign-out"
-            >
-              Sign Out
-            </button>
-          </section>
+          </Link>
 
-          <section className="settings-section settings-section-last" aria-labelledby="privacy-heading">
+          <section className="settings-panel" aria-labelledby="privacy-heading">
             <div className="settings-section-heading">
               <span className="settings-section-number">04</span>
               <div>
-                <h3 id="privacy-heading">Privacy &amp; data</h3>
-                <p>Take your records with you or permanently remove your account.</p>
+                <h2 id="privacy-heading">Privacy &amp; data</h2>
+                <p>Export your records or permanently remove your account.</p>
               </div>
             </div>
             <div className="settings-data-actions">
-                <button
-                  onClick={handleExportCSV}
-                  disabled={exporting}
-                  className="btn-secondary"
-                  style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-                >
-                  <span>{exporting ? "⏳" : "📥"}</span>
-                  {exporting ? "Exporting..." : "Export Data (CSV)"}
-                </button>
-                <button
-                  onClick={() => setIsDeleteModalOpen(true)}
-                  className="btn-secondary"
-                  style={{
-                    color: "var(--color-error)",
-                    borderColor: "rgba(255, 0, 0, 0.2)",
-                    background: "rgba(255, 0, 0, 0.05)",
-                  }}
-                >
-                  Delete Account
-                </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                disabled={exporting}
+                className="btn-secondary"
+              >
+                {exporting ? "Exporting..." : "Export pain logs"}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportProfileCSV}
+                disabled={exportingProfile}
+                className="btn-secondary"
+              >
+                {exportingProfile ? "Exporting..." : "Export profile"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDeleteModalOpen(true)}
+                className="btn-danger"
+              >
+                Delete account
+              </button>
             </div>
           </section>
         </div>
@@ -248,23 +308,22 @@ function SettingsPageContent() {
 
       {/* Delete Account Modal */}
       {isDeleteModalOpen && (
-        <div
+        <ModalDialog
           className="modal-backdrop"
-          onClick={() => !isDeleting && setIsDeleteModalOpen(false)}
+          labelledBy="delete-account-heading"
+          onClose={() => {
+            if (!isDeleting) setIsDeleteModalOpen(false);
+          }}
         >
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 style={{ color: "var(--color-error)" }}>Delete Account?</h3>
+          <div className="modal">
+            <h3 id="delete-account-heading" style={{ color: "var(--color-error)" }}>Delete Account?</h3>
             <p style={{ marginBottom: "1rem" }}>
               This will <strong>permanently delete</strong> all your pain logs, settings, and
               reminders. This action cannot be undone.
             </p>
             <div style={{ marginBottom: "1rem" }}>
               <label
+                htmlFor="delete-account-password"
                 style={{
                   display: "block",
                   marginBottom: "0.5rem",
@@ -275,6 +334,7 @@ function SettingsPageContent() {
                 Confirm your password to continue:
               </label>
               <input
+                id="delete-account-password"
                 type="password"
                 value={deletePassword}
                 onChange={(e) => setDeletePassword(e.target.value)}
@@ -289,7 +349,7 @@ function SettingsPageContent() {
                 }}
               />
               {deleteError && (
-                <div style={{ color: "var(--color-error)", fontSize: "var(--text-xs)" }}>
+                <div role="alert" style={{ color: "var(--color-error)", fontSize: "var(--text-xs)" }}>
                   {deleteError}
                 </div>
               )}
@@ -316,7 +376,7 @@ function SettingsPageContent() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
+import ModalDialog from "./ModalDialog";
 
 type Announcement = {
   id: string;
@@ -20,35 +21,44 @@ export default function AnnouncementBanner({ userId }: AnnouncementBannerProps) 
 
   useEffect(() => {
     if (!userId) return;
+    let active = true;
 
     const loadAnnouncements = async () => {
       setIsLoading(true);
 
-      const [{ data: activeAnnouncements, error: announcementsError }, { data: views, error: viewsError }] =
-        await Promise.all([
-          supabase
-            .from("announcements")
-            .select("id, title, body, created_at")
-            .eq("is_active", true)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("announcement_views")
-            .select("announcement_id")
-            .eq("user_id", userId),
-        ]);
+      try {
+        const [{ data: activeAnnouncements, error: announcementsError }, { data: views, error: viewsError }] =
+          await Promise.all([
+            supabase
+              .from("announcements")
+              .select("id, title, body, created_at")
+              .eq("is_active", true)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("announcement_views")
+              .select("announcement_id")
+              .eq("user_id", userId),
+          ]);
 
-      if (announcementsError || viewsError) {
-        console.error("Failed to load announcements", announcementsError || viewsError);
-        setIsLoading(false);
-        return;
+        if (!active) return;
+        if (announcementsError || viewsError) {
+          console.error("Failed to load announcements", announcementsError || viewsError);
+          return;
+        }
+
+        const viewedIds = new Set((views ?? []).map((view) => view.announcement_id));
+        setAnnouncements((activeAnnouncements ?? []).filter((announcement) => !viewedIds.has(announcement.id)));
+      } catch (error) {
+        if (active) console.error("Failed to load announcements", error);
+      } finally {
+        if (active) setIsLoading(false);
       }
-
-      const viewedIds = new Set((views ?? []).map((view) => view.announcement_id));
-      setAnnouncements((activeAnnouncements ?? []).filter((announcement) => !viewedIds.has(announcement.id)));
-      setIsLoading(false);
     };
 
-    loadAnnouncements();
+    void loadAnnouncements();
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   const dismissAnnouncement = async (announcementId: string) => {
@@ -71,12 +81,13 @@ export default function AnnouncementBanner({ userId }: AnnouncementBannerProps) 
   const announcement = announcements[0];
 
   return (
-    <div className="announcement-backdrop" role="presentation">
+    <ModalDialog
+      className="announcement-backdrop"
+      labelledBy="announcement-title"
+      onClose={() => dismissAnnouncement(announcement.id)}
+    >
       <section
         className="announcement-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="announcement-title"
       >
         <div className="announcement-kicker">FROGSY UPDATE</div>
         <h2 id="announcement-title">{announcement.title}</h2>
@@ -94,6 +105,6 @@ export default function AnnouncementBanner({ userId }: AnnouncementBannerProps) 
           </button>
         </div>
       </section>
-    </div>
+    </ModalDialog>
   );
 }

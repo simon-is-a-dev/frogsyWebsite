@@ -56,24 +56,77 @@ export async function middleware(request: NextRequest) {
 
     const { data: { user } } = await supabase.auth.getUser()
 
-    // Protected routes
-    const protectedRoutes = ['/main', '/calendar', '/trends', '/settings']
-    const isProtectedRoute = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route))
+    const protectedRoutes = [
+        '/main',
+        '/calendar',
+        '/trends',
+        '/settings',
+        '/report',
+        '/diagnoses',
+        '/treatment',
+        '/weight',
+        '/complete-profile',
+    ]
+    const isProtectedRoute = protectedRoutes.some(route =>
+        request.nextUrl.pathname === route || request.nextUrl.pathname.startsWith(`${route}/`)
+    )
 
-    // Auth routes (redirect to main if already logged in)
     const isAuthRoute = request.nextUrl.pathname === '/login'
-
-    if (isProtectedRoute && !user) {
-        return NextResponse.redirect(new URL('/login', request.url))
+    const isProfileRoute = request.nextUrl.pathname === '/complete-profile'
+    const respond = (result: NextResponse) => {
+        response.cookies.getAll().forEach(cookie => result.cookies.set(cookie))
+        return result
     }
 
-    if (isAuthRoute && user) {
-        return NextResponse.redirect(new URL('/main', request.url))
+    if (isProtectedRoute && !user) {
+        return respond(NextResponse.redirect(new URL('/login', request.url)))
+    }
+
+    if (user && (isProtectedRoute || isAuthRoute)) {
+        const { data: profile, error } = await supabase
+            .from('profiles')
+            .select('date_of_birth, gender_identity')
+            .eq('user_id', user.id)
+            .maybeSingle()
+
+        if (error) {
+            return respond(new NextResponse(
+                'Unable to verify your profile. Please confirm the profile migration is applied and try again.',
+                { status: 503 }
+            ))
+        }
+
+        const profileComplete =
+            Boolean(profile?.date_of_birth) &&
+            Boolean(profile?.gender_identity?.trim())
+
+        if (!profileComplete && !isProfileRoute) {
+            return respond(NextResponse.redirect(new URL('/complete-profile', request.url)))
+        }
+
+        if (profileComplete && isProfileRoute) {
+            return respond(NextResponse.redirect(new URL('/main', request.url)))
+        }
+
+        if (isAuthRoute) {
+            return respond(NextResponse.redirect(new URL('/main', request.url)))
+        }
     }
 
     return response
 }
 
 export const config = {
-    matcher: ['/main/:path*', '/calendar/:path*', '/trends/:path*', '/settings/:path*', '/login'],
+    matcher: [
+        '/main/:path*',
+        '/calendar/:path*',
+        '/trends/:path*',
+        '/settings/:path*',
+        '/report/:path*',
+        '/diagnoses/:path*',
+        '/treatment/:path*',
+        '/weight/:path*',
+        '/complete-profile/:path*',
+        '/login',
+    ],
 }

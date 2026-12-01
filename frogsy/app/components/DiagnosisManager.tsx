@@ -61,33 +61,49 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
     setLoading(true);
     setError(null);
 
-    const [diagRes, medRes, linkRes] = await Promise.all([
-      supabase
-        .from("diagnoses")
-        .select("*")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("medications")
-        .select("id, name, dosage")
-        .eq("user_id", userId)
-        .is("archived_at", null)
-        .order("name"),
-      supabase
-        .from("medication_diagnoses")
-        .select("medication_id, diagnosis_id")
-        .eq("user_id", userId),
-    ]);
+    try {
+      const [diagRes, medRes, linkRes] = await Promise.all([
+        supabase
+          .from("diagnoses")
+          .select("*")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("medications")
+          .select("id, name, dosage")
+          .eq("user_id", userId)
+          .is("archived_at", null)
+          .order("name"),
+        supabase
+          .from("medication_diagnoses")
+          .select("medication_id, diagnosis_id")
+          .eq("user_id", userId),
+      ]);
 
-    if (diagRes.error) {
-      setError("Failed to load diagnoses. Check that the 'diagnoses' table exists.");
-    } else {
-      setDiagnoses(diagRes.data || []);
+      if (diagRes.error) {
+        console.error("Failed to load diagnoses:", diagRes.error);
+        setError("Failed to load diagnoses. Check that the 'diagnoses' table exists.");
+      } else {
+        setDiagnoses(diagRes.data || []);
+      }
+      if (medRes.error) {
+        console.error("Failed to load medications:", medRes.error);
+        setError("Failed to load medications.");
+      } else {
+        setMedications(medRes.data || []);
+      }
+      if (linkRes.error) {
+        console.error("Failed to load medication links:", linkRes.error);
+        setError("Failed to load medication links.");
+      } else {
+        setLinkedMeds(linkRes.data || []);
+      }
+    } catch (error) {
+      console.error("Failed to load diagnosis data:", error);
+      setError("Failed to load diagnosis data.");
+    } finally {
+      setLoading(false);
     }
-    if (!medRes.error) setMedications(medRes.data || []);
-    if (!linkRes.error) setLinkedMeds(linkRes.data || []);
-
-    setLoading(false);
   }, [userId]);
 
   useEffect(() => {
@@ -101,26 +117,29 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
     setIsAdding(true);
     setError(null);
 
-    const { data, error } = await supabase
-      .from("diagnoses")
-      .insert([{
-        user_id: userId,
-        name: addName.trim(),
-        description: addDescription.trim() || null,
-        diagnosed_at: addDiagnosedAt || null,
-      }])
-      .select();
+    try {
+      const { data, error } = await supabase
+        .from("diagnoses")
+        .insert([{
+          user_id: userId,
+          name: addName.trim(),
+          description: addDescription.trim() || null,
+          diagnosed_at: addDiagnosedAt || null,
+        }])
+        .select();
 
-    if (error) {
-      setError("Failed to add diagnosis.");
-    } else {
+      if (error) throw error;
       setDiagnoses([...(data || []), ...diagnoses]);
       setAddName("");
       setAddDescription("");
       setAddDiagnosedAt("");
       setShowAddForm(false);
+    } catch (error) {
+      console.error("Failed to add diagnosis:", error);
+      setError("Failed to add diagnosis.");
+    } finally {
+      setIsAdding(false);
     }
-    setIsAdding(false);
   };
 
   // ---- EDIT ----
@@ -143,26 +162,29 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
     setIsSavingEdit(true);
     setError(null);
 
-    const { error } = await supabase
-      .from("diagnoses")
-      .update({
-        name: editName.trim(),
-        description: editDescription.trim() || null,
-        diagnosed_at: editDiagnosedAt || null,
-      })
-      .eq("id", id);
+    try {
+      const { error } = await supabase
+        .from("diagnoses")
+        .update({
+          name: editName.trim(),
+          description: editDescription.trim() || null,
+          diagnosed_at: editDiagnosedAt || null,
+        })
+        .eq("id", id);
 
-    if (error) {
-      setError("Failed to update diagnosis.");
-    } else {
+      if (error) throw error;
       setDiagnoses(diagnoses.map(d =>
         d.id === id
           ? { ...d, name: editName.trim(), description: editDescription.trim() || null, diagnosed_at: editDiagnosedAt || null }
           : d
       ));
       cancelEditing();
+    } catch (error) {
+      console.error("Failed to update diagnosis:", error);
+      setError("Failed to update diagnosis.");
+    } finally {
+      setIsSavingEdit(false);
     }
-    setIsSavingEdit(false);
   };
 
   // ---- DELETE ----
@@ -184,6 +206,7 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
   const toggleMedLink = async (medId: string, diagId: string) => {
     if (!userId) return;
     setLinkingMedId(medId);
+    setError(null);
 
     if (isLinked(medId, diagId)) {
       const { error } = await supabase
@@ -191,7 +214,9 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
         .delete()
         .eq("medication_id", medId)
         .eq("diagnosis_id", diagId);
-      if (!error) {
+      if (error) {
+        setError("Failed to unlink medication.");
+      } else {
         setLinkedMeds(linkedMeds.filter(
           lm => !(lm.medication_id === medId && lm.diagnosis_id === diagId)
         ));
@@ -200,7 +225,9 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
       const { error } = await supabase
         .from("medication_diagnoses")
         .insert([{ user_id: userId, medication_id: medId, diagnosis_id: diagId }]);
-      if (!error) {
+      if (error) {
+        setError("Failed to link medication.");
+      } else {
         setLinkedMeds([...linkedMeds, { medication_id: medId, diagnosis_id: diagId }]);
       }
     }
@@ -219,14 +246,17 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
 
   return (
     <div className="diagnosis-manager">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-        <h3>My Diagnoses</h3>
+      <div className="diagnosis-manager__heading">
+        <div>
+          <h2>Diagnoses</h2>
+          <p>Track conditions and connect them to medications.</p>
+        </div>
         <button
+          type="button"
           className="btn-primary"
           onClick={() => setShowAddForm(v => !v)}
-          style={{ fontSize: "var(--text-xs)", padding: "6px 14px" }}
         >
-          {showAddForm ? "Cancel" : "+ Add"}
+          {showAddForm ? "Cancel" : "+ Add diagnosis"}
         </button>
       </div>
 
@@ -234,14 +264,15 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
 
       {/* ---- ADD FORM ---- */}
       {showAddForm && (
-        <form onSubmit={handleAdd} className="diagnosis-form mb-lg">
-          <h4 className="mb-sm">New Diagnosis</h4>
+        <form onSubmit={handleAdd} className="diagnosis-form">
+          <h3>Add diagnosis</h3>
 
-          <div className="form-group mb-sm">
-            <label style={{ display: "block", marginBottom: "4px", fontSize: "var(--text-xs)" }}>
+          <div className="form-group">
+            <label htmlFor="diagnosis-name">
               Diagnosis Name <span style={{ color: "var(--color-error)" }}>*</span>
             </label>
             <input
+              id="diagnosis-name"
               type="text"
               value={addName}
               onChange={e => setAddName(e.target.value)}
@@ -250,11 +281,12 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
             />
           </div>
 
-          <div className="form-group mb-sm">
-            <label style={{ display: "block", marginBottom: "4px", fontSize: "var(--text-xs)" }}>
+          <div className="form-group">
+            <label htmlFor="diagnosis-description">
               Description (optional)
             </label>
             <textarea
+              id="diagnosis-description"
               value={addDescription}
               onChange={e => setAddDescription(e.target.value)}
               rows={3}
@@ -262,11 +294,12 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
             />
           </div>
 
-          <div className="form-group mb-sm">
-            <label style={{ display: "block", marginBottom: "4px", fontSize: "var(--text-xs)" }}>
+          <div className="form-group">
+            <label htmlFor="diagnosis-date">
               Date Diagnosed (optional)
             </label>
             <input
+              id="diagnosis-date"
               type="date"
               value={addDiagnosedAt}
               onChange={e => setAddDiagnosedAt(e.target.value)}
@@ -277,7 +310,6 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
             type="submit"
             disabled={isAdding || !addName.trim()}
             className="btn-primary"
-            style={{ width: "100%" }}
           >
             {isAdding ? "Adding..." : "Add Diagnosis"}
           </button>
@@ -298,49 +330,51 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
             return (
               <div key={d.id} className="diagnosis-card">
                 {editingId === d.id ? (
-                  /* ---- EDIT FORM ---- */
-                  <div>
-                    <div className="form-group mb-sm">
+                  <div className="diagnosis-edit-form">
+                    <div className="form-group">
+                      <label htmlFor={`diagnosis-name-${d.id}`}>Diagnosis name</label>
                       <input
+                        id={`diagnosis-name-${d.id}`}
                         type="text"
                         value={editName}
                         onChange={e => setEditName(e.target.value)}
                         required
                         placeholder="Diagnosis Name"
-                        style={{ marginBottom: "8px" }}
                       />
                     </div>
-                    <div className="form-group mb-sm">
+                    <div className="form-group">
+                      <label htmlFor={`diagnosis-description-${d.id}`}>Description (optional)</label>
                       <textarea
+                        id={`diagnosis-description-${d.id}`}
                         value={editDescription}
                         onChange={e => setEditDescription(e.target.value)}
                         rows={3}
                         placeholder="Description (optional)"
-                        style={{ marginBottom: "8px" }}
                       />
                     </div>
-                    <div className="form-group mb-sm">
+                    <div className="form-group">
+                      <label htmlFor={`diagnosis-date-${d.id}`}>Date diagnosed (optional)</label>
                       <input
+                        id={`diagnosis-date-${d.id}`}
                         type="date"
                         value={editDiagnosedAt}
                         onChange={e => setEditDiagnosedAt(e.target.value)}
-                        style={{ marginBottom: "8px" }}
                       />
                     </div>
-                    <div style={{ display: "flex", gap: "8px" }}>
+                    <div className="diagnosis-card__actions">
                       <button
+                        type="button"
                         onClick={() => saveEdit(d.id)}
                         disabled={isSavingEdit || !editName.trim()}
                         className="btn-primary"
-                        style={{ fontSize: "var(--text-xs)", padding: "5px 12px" }}
                       >
                         {isSavingEdit ? "Saving..." : "Save"}
                       </button>
                       <button
+                        type="button"
                         onClick={cancelEditing}
                         disabled={isSavingEdit}
                         className="btn-secondary"
-                        style={{ fontSize: "var(--text-xs)", padding: "5px 12px" }}
                       >
                         Cancel
                       </button>
@@ -363,21 +397,16 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
                       </div>
                       <div className="diagnosis-card__actions">
                         <button
+                          type="button"
                           onClick={() => startEditing(d)}
                           className="btn-secondary"
-                          style={{ fontSize: "var(--text-xs)", padding: "5px 10px" }}
                         >
                           Edit
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDelete(d.id)}
-                          style={{
-                            fontSize: "var(--text-xs)",
-                            padding: "5px 10px",
-                            color: "#991b1b",
-                            background: "#fee2e2",
-                            border: "1px solid #f87171",
-                          }}
+                          className="btn-danger"
                         >
                           Delete
                         </button>
@@ -397,14 +426,10 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
 
                     {/* Toggle med link panel */}
                     <button
-                      className="btn-secondary"
+                      type="button"
+                      className="btn-secondary diagnosis-card__link-button"
                       onClick={() => setExpandedMedPanel(isPanelOpen ? null : d.id)}
-                      style={{
-                        marginTop: "10px",
-                        fontSize: "var(--text-xs)",
-                        padding: "5px 10px",
-                        width: "100%",
-                      }}
+                      aria-expanded={isPanelOpen}
                     >
                       {isPanelOpen ? "▲ Hide Medications" : "▼ Link Medications"}
                     </button>
@@ -412,9 +437,7 @@ export default function DiagnosisManager({ userId }: { userId: string | null }) 
                     {isPanelOpen && (
                       <div className="med-link-panel">
                         {medications.length === 0 ? (
-                          <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                            No active medications. Add some in Settings.
-                          </p>
+                          <p className="text-muted">No active medications. Add one in the medication panel.</p>
                         ) : (
                           <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
                             {medications.map(m => (

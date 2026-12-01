@@ -1,8 +1,15 @@
-import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import Home from "../app/page";
 
-describe('Sanity Check', () => {
-    it('should run a basic test', () => {
-        expect(true).toBe(true)
-    })
-})
+const mockRedirect = jest.fn();
+
+jest.mock("next/navigation", () => ({
+  redirect: (path: string) => mockRedirect(path),
+}));
+
+describe("home route", () => {
+  it("redirects visitors to login", () => {
+    Home();
+
+    expect(mockRedirect).toHaveBeenCalledWith("/login");
+  });
+});

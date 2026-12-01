@@ -1081,11 +1081,23 @@ textarea::placeholder {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
   background: rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
+}
+
+dialog.modal-backdrop::backdrop,
+dialog.announcement-backdrop::backdrop {
+  background: transparent;
 }
 
 .modal {
@@ -1100,6 +1112,12 @@ textarea::placeholder {
 .announcement-backdrop {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -3082,6 +3100,37 @@ textarea::placeholder {
   margin: 0;
 }
 
+.rp-patient-summary {
+  margin-bottom: 1.25rem;
+}
+
+.rp-patient-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem 1rem;
+  margin: 0;
+}
+
+.rp-patient-field {
+  min-width: 0;
+}
+
+.rp-patient-field--wide {
+  grid-column: 1 / -1;
+}
+
+.rp-patient-field dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.rp-patient-field dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+
 .rp-loading {
   text-align: center;
   padding: 3rem;
@@ -3496,6 +3545,28 @@ textarea::placeholder {
     color: #555 !important;
     margin: 0 !important;
     line-height: 1 !important;
+  }
+
+  .rp-patient-summary {
+    margin-bottom: 8pt !important;
+    padding: 8pt !important;
+    border: 0.75pt solid #aaa !important;
+    box-shadow: none !important;
+  }
+
+  .rp-patient-summary .rp-card-title {
+    font-size: 7pt !important;
+    margin-bottom: 5pt !important;
+    padding-bottom: 3pt !important;
+  }
+
+  .rp-patient-grid {
+    gap: 4pt 10pt !important;
+    font-size: 7pt !important;
+  }
+
+  .rp-patient-field dt {
+    font-size: 6pt !important;
   }
 
   /* ── STATS: 3 equal columns ── */
@@ -4062,6 +4133,717 @@ textarea::placeholder {
     padding: 8px 10px 10px;
     font-size: calc(var(--text-xs) * 0.9);
     gap: 4px;
+  }
+}
+
+.settings-page,
+.treatment-page {
+  justify-content: flex-start;
+  padding-top: clamp(1rem, 3vw, 2.5rem);
+  padding-bottom: 3rem;
+}
+
+.main-page {
+  justify-content: flex-start;
+  padding-top: clamp(1rem, 3vw, 2.5rem);
+  padding-bottom: 3rem;
+}
+
+.main-log-card {
+  width: 100%;
+}
+
+.main-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+  padding-bottom: var(--space-md);
+  border-bottom: 3px solid rgba(45, 61, 45, 0.18);
+}
+
+.main-log-header h2 {
+  margin: 0;
+}
+
+.main-log-date {
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.main-log-header-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.pain-notes {
+  width: 100%;
+  max-width: 540px;
+}
+
+.pain-notes label {
+  display: block;
+  margin-bottom: var(--space-sm);
+}
+
+.pain-notes textarea {
+  width: 100%;
+  min-height: 7rem;
+}
+
+.settings-shell,
+.treatment-shell {
+  width: min(1280px, 100%);
+  margin: 0 auto;
+}
+
+.settings-shell.card,
+.treatment-shell.card {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.settings-eyebrow {
+  margin-bottom: var(--space-sm);
+  color: var(--color-primary);
+  font-family: var(--font-pixel);
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+}
+
+.settings-intro {
+  max-width: 58ch;
+  margin: var(--space-sm) 0 0;
+  color: var(--color-text-muted);
+  line-height: 1.7;
+}
+
+.settings-dashboard-header {
+  align-items: flex-end;
+  margin-bottom: var(--space-xl);
+}
+
+.settings-header-actions,
+.treatment-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+.settings-header-actions > *,
+.treatment-header-actions > * {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-dashboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-lg);
+}
+
+.settings-panel,
+.treatment-panel {
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  background: rgba(245, 250, 245, 0.96);
+  border: 3px solid var(--color-border);
+  box-shadow: var(--shadow-pixel-sm);
+}
+
+.settings-panel .settings-section-heading {
+  margin-bottom: var(--space-lg);
+}
+
+.settings-panel .settings-section-heading h2 {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-lg);
+}
+
+.settings-panel .settings-section-heading p {
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
+.settings-info-row {
+  margin-top: var(--space-lg);
+  min-width: 0;
+}
+
+.settings-info-row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.settings-account-actions button {
+  min-height: 42px;
+}
+
+.settings-sign-out {
+  margin: 0;
+}
+
+.settings-treatment-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.settings-treatment-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: var(--shadow-pixel-md);
+}
+
+.settings-treatment-content {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 54px;
+  padding: var(--space-sm) var(--space-md);
+  background: rgba(45, 90, 77, 0.07);
+  border: 2px solid rgba(45, 61, 45, 0.18);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.settings-treatment-icon {
+  font-size: var(--text-xl);
+}
+
+.settings-treatment-arrow {
+  margin-left: auto;
+  color: var(--color-primary);
+  font-size: var(--text-lg);
+}
+
+.settings-data-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.settings-data-actions button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-data-actions .btn-danger {
+  grid-column: 1 / -1;
+}
+
+.treatment-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-xl);
+  padding-bottom: var(--space-lg);
+  border-bottom: 4px solid var(--color-border);
+}
+
+.treatment-header h1 {
+  margin-bottom: var(--space-sm);
+}
+
+.treatment-header p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.7;
+}
+
+.treatment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-lg);
+}
+
+@media (min-width: 980px) {
+  .main-pain-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-template-areas:
+      "frog levels"
+      "notes levels";
+    align-items: start;
+    gap: var(--space-lg);
+    margin: var(--space-lg) 0 0;
+  }
+
+  .main-pain-layout .frog-display {
+    grid-area: frog;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .main-pain-layout .pain-notes {
+    grid-area: notes;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .main-pain-layout .pain-level-grid {
+    grid-area: levels;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    align-self: stretch;
+  }
+}
+
+.treatment-panel {
+  min-height: 100%;
+}
+
+.medication-manager,
+.diagnosis-manager {
+  min-width: 0;
+  width: 100%;
+}
+
+.medication-manager__heading,
+.diagnosis-manager__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+  padding-bottom: var(--space-md);
+  border-bottom: 2px solid rgba(45, 61, 45, 0.15);
+}
+
+.medication-manager__heading h2,
+.diagnosis-manager__heading h2 {
+  margin: 0 0 var(--space-xs);
+  color: var(--color-primary-dark);
+  font-family: var(--font-pixel);
+  font-size: var(--text-lg);
+  text-transform: uppercase;
+}
+
+.medication-manager__heading p,
+.diagnosis-manager__heading p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.medication-count {
+  flex-shrink: 0;
+  padding: 0.4rem 0.55rem;
+  border: 2px solid rgba(45, 61, 45, 0.2);
+  background: rgba(45, 90, 77, 0.08);
+  color: var(--color-primary-dark);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.medication-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 0 var(--space-lg);
+  padding: 0;
+  list-style: none;
+}
+
+.medication-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-md) 0;
+  border-bottom: 2px solid rgba(45, 61, 45, 0.12);
+}
+
+.medication-item__details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.medication-item__details strong {
+  color: var(--color-primary-dark);
+  font-size: var(--text-sm);
+}
+
+.medication-item__details p {
+  margin: var(--space-xs) 0 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.medication-item__actions,
+.diagnosis-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.medication-item__actions button,
+.diagnosis-card__actions button {
+  min-height: 40px;
+  padding: 0.5rem 0.75rem;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.btn-danger {
+  color: #7d2727;
+  background: #f9e6e3;
+  border: 2px solid #8a5a5a;
+  box-shadow: 3px 3px 0 rgba(45, 61, 45, 0.2);
+  cursor: pointer;
+  font-family: var(--font-pixel);
+  font-size: var(--text-xs);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.btn-danger:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 rgba(45, 61, 45, 0.25);
+}
+
+.btn-danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.medication-empty-state {
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md);
+  background: rgba(45, 90, 77, 0.05);
+  border: 2px dashed rgba(45, 61, 45, 0.24);
+}
+
+.medication-empty-state strong {
+  color: var(--color-primary-dark);
+  font-size: var(--text-sm);
+}
+
+.medication-empty-state p {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
+.add-medication-form,
+.diagnosis-form {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-md);
+  background: rgba(45, 90, 77, 0.06);
+  border: 2px solid rgba(45, 61, 45, 0.16);
+}
+
+.add-medication-form h3,
+.diagnosis-form h3 {
+  margin: 0;
+  color: var(--color-primary-dark);
+  font-size: var(--text-md);
+  text-transform: uppercase;
+}
+
+.medication-form-fields,
+.medication-edit-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.add-medication-form label,
+.medication-edit-form label,
+.diagnosis-form label {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  color: var(--color-text-light);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.add-medication-form label span em {
+  color: var(--color-text-muted);
+  font-style: normal;
+  font-weight: 400;
+}
+
+.add-medication-form input,
+.medication-edit-form input,
+.diagnosis-form input,
+.diagnosis-form textarea,
+.diagnosis-edit-form input,
+.diagnosis-edit-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem;
+  border: 2px solid rgba(45, 61, 45, 0.25);
+  border-radius: 0;
+  background: #fff;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.add-medication-form input:focus,
+.medication-edit-form input:focus,
+.diagnosis-form input:focus,
+.diagnosis-form textarea:focus,
+.diagnosis-edit-form input:focus,
+.diagnosis-edit-form textarea:focus {
+  outline: 3px solid rgba(74, 124, 140, 0.3);
+  border-color: var(--color-water);
+}
+
+.add-medication-form > button,
+.diagnosis-form > button {
+  min-height: 44px;
+}
+
+.medication-edit-form {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-md);
+  width: 100%;
+  min-width: 0;
+}
+
+.medication-edit-name {
+  max-width: 100%;
+}
+
+.diagnosis-manager__heading > button {
+  flex-shrink: 0;
+  min-height: 42px;
+  padding: 0.6rem 0.8rem;
+  font-size: var(--text-xs);
+}
+
+.diagnosis-list {
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.diagnosis-card {
+  min-width: 0;
+  padding: var(--space-md);
+  overflow-wrap: anywhere;
+}
+
+.diagnosis-card__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-md);
+}
+
+.diagnosis-card__info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diagnosis-card__desc {
+  overflow-wrap: anywhere;
+}
+
+.diagnosis-edit-form {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.diagnosis-edit-form .form-group {
+  min-width: 0;
+}
+
+.diagnosis-form label {
+  display: block;
+}
+
+.diagnosis-form .form-group {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.diagnosis-card .med-link-panel {
+  border-top: 2px solid rgba(45, 61, 45, 0.2);
+}
+
+.treatment-header-actions a {
+  padding: var(--space-md) var(--space-lg);
+  border: 3px solid var(--color-border);
+  font-family: var(--font-pixel);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.medication-list {
+  gap: var(--space-sm);
+}
+
+.medication-item {
+  padding: var(--space-md);
+  border: 2px solid rgba(45, 61, 45, 0.16);
+  background: rgba(255, 255, 255, 0.65);
+  box-shadow: 2px 2px 0 rgba(45, 61, 45, 0.12);
+}
+
+.medication-item__details > strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.medication-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.medication-item__meta > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid rgba(45, 61, 45, 0.14);
+  background: rgba(45, 90, 77, 0.06);
+  color: var(--color-primary-dark);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.medication-item__meta small {
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.medication-item__meta .medication-item__meta-empty {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.diagnosis-card__link-button {
+  min-height: 40px;
+  margin-top: var(--space-sm);
+  padding: 0.55rem 0.8rem;
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 900px) {
+  .settings-dashboard,
+  .treatment-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .main-log-header {
+    align-items: flex-start;
+    flex-direction: row;
+    gap: var(--space-md);
+  }
+
+  .main-log-header > div:first-child {
+    min-width: 0;
+  }
+
+  .main-log-header-actions .btn-secondary {
+    width: auto;
+    min-height: 44px;
+    padding: 0.55rem 0.75rem;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .settings-dashboard-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .treatment-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .treatment-header-actions {
+    justify-content: flex-start;
+  }
+
+  .treatment-header-actions > * {
+    flex: 0 0 auto;
+  }
+
+  .settings-header-actions {
+    width: 100%;
+  }
+
+  .settings-header-actions > * {
+    flex: 1;
+  }
+
+  .settings-dashboard {
+    gap: var(--space-md);
+  }
+
+  .medication-item,
+  .diagnosis-card__header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .medication-item__actions,
+  .diagnosis-card__actions {
+    justify-content: flex-start;
+  }
+
+  .diagnosis-manager__heading > button {
+    width: 100%;
+  }
+
+  .medication-form-fields,
+  .medication-edit-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-account-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .settings-data-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-data-actions .btn-danger {
+    grid-column: auto;
   }
 }
 

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../supabaseClient";
 import MedicationManager from "../components/MedicationManager";
+import ModalDialog from "../components/ModalDialog";
 
 interface PainEntry {
   pain_date: string;
@@ -21,6 +22,183 @@ interface Medication {
 
 const formatDate = (year: number, month: number, day: number) =>
   `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const formatSelectedDay = (date: string) => {
+  const parsedDate = new Date(`${date}T12:00:00`);
+  return `${WEEKDAY_NAMES[parsedDate.getDay()]}, ${MONTH_NAMES[parsedDate.getMonth()]} ${parsedDate.getDate()}`;
+};
+
+interface DayDetailsModalProps {
+  selectedDay: string;
+  selectedEntry: PainEntry | null;
+  selectedDateMeds: Medication[];
+  userId: string;
+  isManagingMeds: boolean;
+  medsExpanded: boolean;
+  onClose: () => void;
+  onFinishManaging: () => void;
+  onToggleMeds: () => void;
+  onManageMeds: () => void;
+  onEditInMain: () => void;
+}
+
+function DayDetailsModal({
+  selectedDay,
+  selectedEntry,
+  selectedDateMeds,
+  userId,
+  isManagingMeds,
+  medsExpanded,
+  onClose,
+  onFinishManaging,
+  onToggleMeds,
+  onManageMeds,
+  onEditInMain,
+}: DayDetailsModalProps) {
+  return (
+    <ModalDialog
+      className="modal-backdrop"
+      labelledBy={isManagingMeds ? "manage-medications-title" : "day-details-title"}
+      onClose={onClose}
+    >
+      <div
+        className="modal"
+        style={isManagingMeds ? { padding: "1rem" } : undefined}
+      >
+        {isManagingMeds ? (
+          <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "1rem",
+                flexShrink: 0,
+              }}
+            >
+              <h3 id="manage-medications-title">Manage Medications</h3>
+              <button
+                className="btn-primary"
+                onClick={onFinishManaging}
+                style={{ padding: "6px 12px", fontSize: "0.9rem" }}
+              >
+                Done
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto" }}>
+              <MedicationManager userId={userId} />
+            </div>
+          </div>
+        ) : (
+          <>
+            <h3 id="day-details-title">
+              {formatSelectedDay(selectedDay)}
+            </h3>
+
+            <div className="mb-md">
+              <h4>Pain Level</h4>
+              {selectedEntry ? (
+                <>
+                  <span
+                    className={`calendar-pain-level pain-level-${selectedEntry.pain_level}`}
+                    style={{ display: "inline-block", marginRight: "8px" }}
+                  >
+                    {selectedEntry.pain_level}
+                  </span>
+                  {selectedEntry.notes && (
+                    <div style={{ marginTop: "8px", fontSize: "0.9rem", fontStyle: "italic" }}>
+                      &ldquo;{selectedEntry.notes}&rdquo;
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-muted">No pain logged for this day.</p>
+              )}
+            </div>
+
+            <div className="med-accordion mb-md">
+              <button
+                className="med-accordion__toggle"
+                onClick={onToggleMeds}
+                aria-expanded={medsExpanded}
+              >
+                <span>
+                  <span style={{ marginRight: "6px" }}>💊</span>
+                  Medications
+                  <span className="med-accordion__count">{selectedDateMeds.length}</span>
+                </span>
+                <span
+                  className="med-accordion__chevron"
+                  style={{
+                    transform: medsExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                  }}
+                >
+                  ▼
+                </span>
+              </button>
+
+              {medsExpanded && (
+                <div className="med-accordion__body">
+                  {selectedDateMeds.length > 0 ? (
+                    <div className="med-chips">
+                      {selectedDateMeds.map((med) => (
+                        <span key={med.id} className="med-chip">
+                          <span className="med-chip__name">{med.name}</span>
+                          {med.dosage && (
+                            <span className="med-chip__dosage">{med.dosage}</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p
+                      className="text-muted"
+                      style={{ fontSize: "0.85rem", textAlign: "center", padding: "12px 0" }}
+                    >
+                      No active medications for this day.
+                    </p>
+                  )}
+
+                  <button
+                    onClick={onManageMeds}
+                    style={{
+                      display: "block",
+                      marginTop: "10px",
+                      background: "none",
+                      border: "none",
+                      color: "var(--color-primary)",
+                      cursor: "pointer",
+                      fontSize: "0.8rem",
+                      fontWeight: "bold",
+                      textTransform: "uppercase",
+                      padding: 0,
+                    }}
+                  >
+                    Manage →
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="calendar-log-actions mt-lg">
+              <button className="btn-secondary" onClick={onEditInMain}>
+                Edit in Main
+              </button>
+              <button className="btn-secondary" onClick={onClose}>
+                Close
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </ModalDialog>
+  );
+}
 
 export default function CalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -45,20 +223,26 @@ export default function CalendarPage() {
 
   // Auth check
   useEffect(() => {
+    let active = true;
     const getUser = async () => {
       const { data: { user } } = await supabase.auth.getUser();
+      if (!active) return;
       if (user) {
         setUserId(user.id);
       } else {
         router.push("/login");
       }
     };
-    getUser();
+    void getUser();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   // Fetch pain entries for the current month when currentDate or userId changes
   useEffect(() => {
     if (!userId) return;
+    let active = true;
 
     const fetchData = async () => {
       const year = currentDate.getFullYear();
@@ -75,15 +259,24 @@ export default function CalendarPage() {
         .lte("pain_date", end)
         .order("pain_date", { ascending: true });
 
-      if (!painError && painData) setEntries(painData as PainEntry[]);
+      if (!active) return;
+      if (painError) {
+        console.error("Failed to load calendar entries:", painError);
+        return;
+      }
+      if (painData) setEntries(painData as PainEntry[]);
     };
 
-    fetchData();
+    void fetchData();
+    return () => {
+      active = false;
+    };
   }, [currentDate, userId]);
 
   // Fetch medications list when userId changes
   useEffect(() => {
     if (!userId) return;
+    let active = true;
 
     const fetchMeds = async () => {
       const { data: medData } = await supabase
@@ -91,10 +284,14 @@ export default function CalendarPage() {
         .select("id, name, dosage, created_at, archived_at")
         .eq("user_id", userId)
         .order("name");
+      if (!active) return;
       if (medData) setMedications(medData as Medication[]);
     };
 
-    fetchMeds();
+    void fetchMeds();
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   useEffect(() => { setError(null); }, [currentDate]);
@@ -140,12 +337,17 @@ export default function CalendarPage() {
   };
 
   const generateCalendarDays = () => {
-    const days: (number | null)[] = [];
+    const days: Array<{ day: number | null; key: string }> = [];
     const firstDay = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
     const lastDay = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
-    for (let i = 0; i < firstDay.getDay(); i++) days.push(null);
-    for (let i = 1; i <= lastDay.getDate(); i++) days.push(i);
-    while (days.length % 7 !== 0) days.push(null);
+    for (let i = 0; i < firstDay.getDay(); i++) days.push({ day: null, key: `leading-${i}` });
+    for (let day = 1; day <= lastDay.getDate(); day++) {
+      days.push({
+        day,
+        key: `${currentDate.getFullYear()}-${currentDate.getMonth()}-${day}`,
+      });
+    }
+    while (days.length % 7 !== 0) days.push({ day: null, key: `trailing-${days.length}` });
     return days;
   };
 
@@ -180,7 +382,7 @@ export default function CalendarPage() {
         <div className="card">
           <div className="calendar-header">
             <h2 className="calendar-title">
-              {currentDate.toLocaleString("default", { month: "long" })} {currentDate.getFullYear()}
+              {MONTH_NAMES[currentDate.getMonth()]} {currentDate.getFullYear()}
             </h2>
           </div>
 
@@ -189,12 +391,12 @@ export default function CalendarPage() {
               <div key={d} className="calendar-day-header">{d}</div>
             ))}
 
-            {calendarDays.map((day, idx) => {
+            {calendarDays.map(({ day, key }) => {
               const entry = day ? getPainForDay(day) : null;
               const future = day ? isFutureDay(day) : false;
               return (
                 <div
-                  key={idx}
+                  key={key}
                   className={`calendar-day ${!day ? "empty" : ""} ${future ? "disabled" : ""}`}
                   role={day ? "button" : undefined}
                   tabIndex={day ? 0 : undefined}
@@ -237,166 +439,30 @@ export default function CalendarPage() {
             <button onClick={() => router.push("/report")} className="btn-secondary">Print Report</button>
           </div>
 
-          {/* Day Detail Modal */}
           {selectedDay && (
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onClick={() => { setSelectedDay(null); setIsManagingMeds(false); }}
-            >
-              <div
-                className="modal"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="day-details-title"
-                onClick={(e) => e.stopPropagation()}
-                style={isManagingMeds ? { padding: "1rem" } : undefined}
-              >
-                {isManagingMeds ? (
-                  <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: "1rem",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <h3>Manage Medications</h3>
-                      <button
-                        className="btn-primary"
-                        onClick={() => { setIsManagingMeds(false); refreshMeds(); }}
-                        style={{ padding: "6px 12px", fontSize: "0.9rem" }}
-                      >
-                        Done
-                      </button>
-                    </div>
-                    <div style={{ flex: 1, overflowY: "auto" }}>
-                      <MedicationManager userId={userId} />
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <h3 id="day-details-title">
-                      {new Date(selectedDay + "T12:00:00").toLocaleDateString("default", {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                      })}
-                    </h3>
-
-                    {/* Pain level */}
-                    <div className="mb-md">
-                      <h4>Pain Level</h4>
-                      {selectedEntry ? (
-                        <>
-                          <span
-                            className={`calendar-pain-level pain-level-${selectedEntry.pain_level}`}
-                            style={{ display: "inline-block", marginRight: "8px" }}
-                          >
-                            {selectedEntry.pain_level}
-                          </span>
-                          {selectedEntry.notes && (
-                            <div style={{ marginTop: "8px", fontSize: "0.9rem", fontStyle: "italic" }}>
-                              &ldquo;{selectedEntry.notes}&rdquo;
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-muted">No pain logged for this day.</p>
-                      )}
-                    </div>
-
-                    {/* ── Medications Accordion ── */}
-                    <div className="med-accordion mb-md">
-                      <button
-                        className="med-accordion__toggle"
-                        onClick={() => setMedsExpanded((v) => !v)}
-                        aria-expanded={medsExpanded}
-                      >
-                        <span>
-                          <span style={{ marginRight: "6px" }}>💊</span>
-                          Medications
-                          <span className="med-accordion__count">
-                            {selectedDateMeds.length}
-                          </span>
-                        </span>
-                        <span
-                          className="med-accordion__chevron"
-                          style={{
-                            transform: medsExpanded ? "rotate(180deg)" : "rotate(0deg)",
-                          }}
-                        >
-                          ▼
-                        </span>
-                      </button>
-
-                      {medsExpanded && (
-                        <div className="med-accordion__body">
-                          {selectedDateMeds.length > 0 ? (
-                            <div className="med-chips">
-                              {selectedDateMeds.map((med) => (
-                                <span key={med.id} className="med-chip">
-                                  <span className="med-chip__name">{med.name}</span>
-                                  {med.dosage && (
-                                    <span className="med-chip__dosage">{med.dosage}</span>
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p
-                              className="text-muted"
-                              style={{ fontSize: "0.85rem", textAlign: "center", padding: "12px 0" }}
-                            >
-                              No active medications for this day.
-                            </p>
-                          )}
-
-                          <button
-                            onClick={() => setIsManagingMeds(true)}
-                            style={{
-                              display: "block",
-                              marginTop: "10px",
-                              background: "none",
-                              border: "none",
-                              color: "var(--color-primary)",
-                              cursor: "pointer",
-                              fontSize: "0.8rem",
-                              fontWeight: "bold",
-                              textTransform: "uppercase",
-                              padding: 0,
-                            }}
-                          >
-                            Manage →
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="calendar-log-actions mt-lg">
-                      <button
-                        className="btn-secondary"
-                        onClick={() => {
-                          const d = selectedDay;
-                          setSelectedDay(null);
-                          router.push(`/main?date=${d}`);
-                        }}
-                      >
-                        Edit in Main
-                      </button>
-                      <button
-                        className="btn-secondary"
-                        onClick={() => setSelectedDay(null)}
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+            <DayDetailsModal
+              selectedDay={selectedDay}
+              selectedEntry={selectedEntry}
+              selectedDateMeds={selectedDateMeds}
+              userId={userId}
+              isManagingMeds={isManagingMeds}
+              medsExpanded={medsExpanded}
+              onClose={() => {
+                setSelectedDay(null);
+                setIsManagingMeds(false);
+              }}
+              onFinishManaging={() => {
+                setIsManagingMeds(false);
+                refreshMeds();
+              }}
+              onToggleMeds={() => setMedsExpanded((value) => !value)}
+              onManageMeds={() => setIsManagingMeds(true)}
+              onEditInMain={() => {
+                const date = selectedDay;
+                setSelectedDay(null);
+                router.push(`/main?date=${date}`);
+              }}
+            />
           )}
         </div>
       </div>

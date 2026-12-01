@@ -23,7 +23,8 @@ interface CellData {
 const formatDate = (dateStr: string) => {
   if (!dateStr) return "";
   const date = new Date(dateStr + "T00:00:00");
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.getMonth()];
+  return `${month} ${date.getDate()}, ${date.getFullYear()}`;
 };
 
 export default function HeatMap({ entries, startDate: propStartDate, endDate: propEndDate }: HeatMapProps) {

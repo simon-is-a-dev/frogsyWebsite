@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "../supabaseClient";
 import NotificationManager from "../components/NotificationManager";
 import AnnouncementBanner from "../components/AnnouncementBanner";
+import { getInitialDiagnosisName } from "../utils/diagnosis";
 
 type SpriteConfig = {
   src: string;
@@ -78,9 +79,18 @@ function AnimatedFrog({
       `}</style>
       <div
         key={level} 
-        role="img"
-        aria-label={`Frog illustration for pain level ${level}`}
+        role={onClick ? "button" : "img"}
+        aria-label={onClick
+          ? `Frog illustration for pain level ${level}. Activate for a surprise.`
+          : `Frog illustration for pain level ${level}`}
+        tabIndex={onClick ? 0 : undefined}
         onClick={onClick}
+        onKeyDown={onClick ? (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onClick();
+          }
+        } : undefined}
         className={className}
         style={{
           backgroundImage: `url(${sprite.src})`,
@@ -99,7 +109,7 @@ function AnimatedFrog({
 
 function MainPageContent() {
   const [painLevel, setPainLevel] = useState<number | null>(null);
-  const [clickCount, setClickCount] = useState(0);
+  const clickCount = useRef(0);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string>("");
@@ -107,6 +117,7 @@ function MainPageContent() {
   const [success, setSuccess] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const diagnosisInitializationStarted = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -127,38 +138,69 @@ function MainPageContent() {
   }, [searchParams, todayLocal]);
 
   useEffect(() => {
-    setClickCount(0);
+    clickCount.current = 0;
   }, [painLevel]);
 
   // Get authenticated user
   useEffect(() => {
+    let active = true;
     const getUser = async () => {
       const { data: { user } } = await supabase.auth.getUser();
+      if (!active) return;
       if (user) {
         setUserId(user.id);
 
-        // Check if user has initialized their diagnosis
-        if (!user.user_metadata?.diagnosis_initialized) {
-          const mainDiagnosis = user.user_metadata?.main_diagnosis || "Fibromyalgia";
+        if (
+          !user.user_metadata?.diagnosis_initialized &&
+          !diagnosisInitializationStarted.current
+        ) {
+          diagnosisInitializationStarted.current = true;
+          try {
+            const mainDiagnosis = getInitialDiagnosisName(user.user_metadata?.main_diagnosis);
+            if (mainDiagnosis) {
+              const { data: existingDiagnosis, error: lookupError } = await supabase
+                .from("diagnoses")
+                .select("id")
+                .eq("user_id", user.id)
+                .eq("name", mainDiagnosis)
+                .limit(1)
+                .maybeSingle();
 
-          // Insert the diagnosis
-          await supabase.from("diagnoses").insert([{
-            user_id: user.id,
-            name: mainDiagnosis,
-          }]);
+              if (!active) return;
+              if (lookupError) throw lookupError;
 
-          // Update metadata so this doesn't run again
-          await supabase.auth.updateUser({
-            data: { diagnosis_initialized: true }
-          });
+              if (!existingDiagnosis) {
+                const { error: insertError } = await supabase.from("diagnoses").insert([{
+                  user_id: user.id,
+                  name: mainDiagnosis,
+                }]);
+                if (!active) return;
+                if (insertError) throw insertError;
+              }
+            }
+
+            const { error: metadataError } = await supabase.auth.updateUser({
+              data: { diagnosis_initialized: true }
+            });
+            if (!active) return;
+            if (metadataError) throw metadataError;
+          } catch (diagnosisError) {
+            if (!active) return;
+            diagnosisInitializationStarted.current = false;
+            console.error("Could not initialize signup diagnosis:", diagnosisError);
+            setError("We couldn't save your selected diagnosis. You can add it later in Settings.");
+          }
         }
 
-        setCheckingAuth(false);
+        if (active) setCheckingAuth(false);
       } else {
         router.push("/login");
       }
     };
-    getUser();
+    void getUser();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleLogout = async () => {
@@ -183,30 +225,31 @@ function MainPageContent() {
 
     const targetDate = selectedDate ?? todayLocal;
 
-    const { error } = await supabase
-      .from("pain_entries")
-      .upsert(
-        [
-          {
-            user_id: userId,
-            pain_date: targetDate,
-            pain_level: painLevel,
-            notes: notes.trim() === "" ? null : notes.trim(),
-          },
-        ],
-        { onConflict: "user_id,pain_date" }
-      );
+    try {
+      const { error } = await supabase
+        .from("pain_entries")
+        .upsert(
+          [
+            {
+              user_id: userId,
+              pain_date: targetDate,
+              pain_level: painLevel,
+              notes: notes.trim() === "" ? null : notes.trim(),
+            },
+          ],
+          { onConflict: "user_id,pain_date" }
+        );
 
-    setIsLoading(false);
-
-    if (error) {
-      setError('Failed to log pain level. Please try again.');
-      console.error(error);
-    } else {
+      if (error) throw error;
       setSuccess(`Pain level ${painLevel} logged successfully!`);
       setPainLevel(null);
       setNotes("");
       setTimeout(() => setSuccess(null), 3000);
+    } catch (error) {
+      console.error("Failed to log pain level:", error);
+      setError("Failed to log pain level. Please try again.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -222,8 +265,8 @@ function MainPageContent() {
     router.push("/weight");
   };
 
-  const goToDiagnoses = () => {
-    router.push("/diagnoses");
+  const goToTreatment = () => {
+    router.push("/treatment");
   };
 
   const displayedPainLevel = painLevel ?? 0;
@@ -240,28 +283,27 @@ function MainPageContent() {
   return (
     <>
       <AnnouncementBanner userId={userId} />
-      <div className="container">
-        <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+      <main className="container main-page">
+        <div className="card main-log-card">
+        <header className="main-log-header">
           <div>
             <h2>Log Your Pain Level</h2>
             {selectedDate && (
-              <div className="text-muted" style={{ fontSize: '0.9rem' }}>
+              <div className="text-muted main-log-date">
                 For date: {new Date(selectedDate).toLocaleDateString()}
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div className="main-log-header-actions">
             <button
+              type="button"
               onClick={() => router.push("/settings")}
               className="btn-secondary"
-              style={{ fontSize: '0.8rem', padding: '5px 10px' }}
             >
               Settings
             </button>
-
           </div>
-        </div>
+        </header>
 
 
         {error && (
@@ -276,7 +318,7 @@ function MainPageContent() {
           </div>
         )}
 
-        <div className="pain-dial">
+        <div className="pain-dial main-pain-layout">
           <div className="frog-display">
             <div className="frog-display__header">
               <span className="frog-display__label">Pain level {displayedPainLevel}</span>
@@ -288,25 +330,22 @@ function MainPageContent() {
               <AnimatedFrog
                 level={displayedPainLevel}
                 sprite={displayedSprite}
-                onClick={() => {
-                  if (painLevel === 2) {
-                    const newCount = clickCount + 1;
-                    setClickCount(newCount);
+                onClick={painLevel === 2 ? () => {
+                  const newCount = clickCount.current + 1;
+                  clickCount.current = newCount;
 
-                    if (newCount === 3) {
-                      router.push('/dedicated');
-                    }
+                  if (newCount === 3) {
+                    router.push('/dedicated');
                   }
-                }}
+                } : undefined}
               />
             </div>
           </div>
 
-          <div className="mb-lg" style={{ width: "100%", maxWidth: 540 }}>
+          <div className="pain-notes">
             <label
               htmlFor="pain-notes"
               className="form-label"
-              style={{ display: "block", marginBottom: "0.5rem" }}
             >
               Notes (optional)
             </label>
@@ -403,15 +442,15 @@ function MainPageContent() {
               <button onClick={goToWeightTracker} className="btn-secondary" disabled={isLoading}>
                 Weight Tracker
               </button>
-              <button onClick={goToDiagnoses} className="btn-secondary" disabled={isLoading}>
-                Diagnoses
+              <button onClick={goToTreatment} className="btn-secondary" disabled={isLoading}>
+                Care &amp; Treatment
               </button>
             </div>
           </div>
 
         </div>
         </div>
-      </div>
+      </main>
     </>
   );
 }

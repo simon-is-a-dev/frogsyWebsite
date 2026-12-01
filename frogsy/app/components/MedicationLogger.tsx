@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { supabase } from "../supabaseClient";
 
 interface Medication {
@@ -18,20 +19,30 @@ export default function MedicationLogger({ userId }: { userId: string | null }) 
 
   useEffect(() => {
     if (!userId) return;
+    let active = true;
 
     const fetchMedications = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from("medications")
-        .select("id, name, dosage")
-        .eq("user_id", userId)
-        .order("name");
+      try {
+        const { data, error } = await supabase
+          .from("medications")
+          .select("id, name, dosage")
+          .eq("user_id", userId)
+          .order("name");
 
-      setMedications(data || []);
-      setLoading(false);
+        if (error) throw error;
+        if (active) setMedications(data ?? []);
+      } catch (error) {
+        if (active) console.error("Failed to load medications:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
     };
 
-    fetchMedications();
+    void fetchMedications();
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   const handleLogMedication = async (med: Medication) => {
@@ -66,7 +77,7 @@ export default function MedicationLogger({ userId }: { userId: string | null }) 
     return (
       <div className="medication-logger-empty">
         <p className="text-muted text-center" style={{ fontSize: 'var(--text-sm)' }}>
-          No medications set up. <a href="/settings" style={{ textDecoration: 'underline' }}>Configure in Settings</a>
+          No medications set up. <Link href="/treatment" style={{ textDecoration: 'underline' }}>Configure in Care &amp; Treatment</Link>
         </p>
       </div>
     );

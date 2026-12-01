@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabase } from "../supabaseClient"; // adjust if needed
+
+const subscribeToNotificationSupport = () => () => {};
+const getNotificationSupport = () =>
+  typeof window !== "undefined" &&
+  "Notification" in window &&
+  "serviceWorker" in navigator; // adjust if needed
 
 interface NotificationManagerProps {
   userId: string | null;
@@ -20,8 +26,349 @@ function urlBase64ToUint8Array(base64String: string) {
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!;
 
-if (!VAPID_PUBLIC_KEY) {
-  console.error("❌ Missing NEXT_PUBLIC_VAPID_PUBLIC_KEY in environment variables");
+function DeviceGuidance({
+  deviceInfo,
+  section,
+}: {
+  deviceInfo: string;
+  section: "install" | "tips";
+}) {
+  const isIPhone = deviceInfo.includes("iPhone");
+  const isAndroid = deviceInfo.includes("Android");
+
+  return (
+    <>
+      {section === "install" && deviceInfo && (isIPhone || isAndroid) && (
+        <div style={{
+          marginBottom: 'var(--space-md)',
+          padding: 'var(--space-md)',
+          background: 'linear-gradient(135deg, #FFB84D 0%, #FF9A1F 100%)',
+          border: '3px solid #CC7A00',
+          fontSize: 'var(--text-sm)',
+          color: '#2D3D2D',
+          lineHeight: '1.6',
+          boxShadow: '0 4px 6px rgba(0,0,0,0.1)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginBottom: 'var(--space-sm)' }}>
+            <span style={{ fontSize: '24px' }}>📲</span>
+            <strong style={{ fontSize: 'var(--text-base)' }}>Install as App for Reliable Notifications</strong>
+          </div>
+          {isIPhone && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <strong>iOS:</strong> Tap Share → Add to Home Screen
+              <div style={{ marginTop: 'var(--space-xs)', opacity: 0.9 }}>
+                ⚠️ Notifications only work when installed as PWA, not in Safari browser!
+              </div>
+            </div>
+          )}
+          {isAndroid && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <strong>Android:</strong> Tap ⋮ Menu → Install app / Add to Home screen
+              <div style={{ marginTop: 'var(--space-xs)', opacity: 0.9 }}>
+                ✅ Works in Chrome even when app is closed!
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {section === "tips" && isIPhone && (
+        <div className="notification-help" style={{
+          marginBottom: 'var(--space-lg)',
+          padding: 'var(--space-md)',
+          background: 'linear-gradient(135deg, var(--color-warning) 0%, #FFA726 100%)',
+          border: '2px solid #F57C00',
+          fontSize: 'var(--text-xs)',
+          color: '#FFF',
+          lineHeight: '1.6'
+        }}>
+          <strong style={{ display: 'block', marginBottom: 'var(--space-xs)' }}>🍎 iPhone Users:</strong>
+          Install as PWA: Safari → Share → "Add to Home Screen" → Open from Home Screen (not Safari!)
+        </div>
+      )}
+
+      {section === "tips" && isAndroid && (
+        <div className="notification-help" style={{
+          marginBottom: 'var(--space-lg)',
+          padding: 'var(--space-md)',
+          background: 'linear-gradient(135deg, var(--color-success) 0%, #66BB6A 100%)',
+          border: '2px solid #43A047',
+          fontSize: 'var(--text-xs)',
+          color: '#FFF',
+          lineHeight: '1.6'
+        }}>
+          <strong style={{ display: 'block', marginBottom: 'var(--space-xs)' }}>🤖 Android Users:</strong>
+          Works great in Chrome! Install as PWA: Chrome → 3-dots → "Add to Home screen"
+        </div>
+      )}
+    </>
+  );
+}
+
+function NotificationStatus({
+  permission,
+  swStatus,
+}: {
+  permission: NotificationPermission;
+  swStatus: string;
+}) {
+  return (
+    <div className="notification-status-grid" style={{
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+      gap: 'var(--space-sm)',
+      marginBottom: 'var(--space-lg)'
+    }}>
+      <div className="summary-card">
+        <div className="summary-label">Permission</div>
+        <div className="summary-value" style={{
+          fontSize: 'var(--text-sm)',
+          color: permission === 'granted' ? 'var(--color-success)' : 'var(--color-warning)'
+        }}>
+          {permission === 'granted' ? '✓ Granted' : '✗ Denied'}
+        </div>
+      </div>
+      <div className="summary-card">
+        <div className="summary-label">Service Worker</div>
+        <div className="summary-value" style={{
+          fontSize: 'var(--text-sm)',
+          color: swStatus === 'Registered' ? 'var(--color-success)' : 'var(--color-warning)'
+        }}>
+          {swStatus === 'Registered' ? '✓ Ready' : '✗ Setup'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ReminderScheduleProps {
+  userId: string | null;
+  morningTime: string;
+  afternoonTime: string;
+  morningEnabled: boolean;
+  afternoonEnabled: boolean;
+  saveStatus: string;
+  setMorningTime: (time: string) => void;
+  setAfternoonTime: (time: string) => void;
+  setMorningEnabled: (enabled: boolean) => void;
+  setAfternoonEnabled: (enabled: boolean) => void;
+  onSave: () => void;
+}
+
+function ReminderSchedule({
+  userId,
+  morningTime,
+  afternoonTime,
+  morningEnabled,
+  afternoonEnabled,
+  saveStatus,
+  setMorningTime,
+  setAfternoonTime,
+  setMorningEnabled,
+  setAfternoonEnabled,
+  onSave,
+}: ReminderScheduleProps) {
+  return (
+    <div className="notification-time-settings" style={{
+      marginBottom: 'var(--space-lg)',
+      padding: 'var(--space-lg)',
+      background: 'linear-gradient(135deg, var(--color-surface) 0%, var(--color-background) 100%)',
+      border: '3px solid var(--color-border)',
+      boxShadow: 'var(--shadow-pixel-sm)'
+    }}>
+      <h4 style={{
+        marginBottom: 'var(--space-md)',
+        fontSize: 'var(--text-lg)',
+        color: '#111',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-sm)'
+      }}>
+        <span>⏰</span>
+        Reminder Schedule
+      </h4>
+
+      <div className="time-input-grid" style={{
+        display: 'grid',
+        gap: 'var(--space-md)',
+        gridTemplateColumns: '1fr'
+      }}>
+        <div className="time-input-group">
+          <label style={{
+            display: 'flex',
+            alignItems: 'center',
+            marginBottom: 'var(--space-sm)',
+            fontSize: 'var(--text-sm)',
+            color: 'var(--color-text)',
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+            cursor: morningEnabled ? 'pointer' : 'not-allowed'
+          }}>
+            <input
+              type="checkbox"
+              checked={morningEnabled}
+              onChange={(e) => setMorningEnabled(e.target.checked)}
+              style={{ marginRight: 'var(--space-sm)', cursor: 'pointer' }}
+            />
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}>
+              <span>🌅</span>
+              Morning Reminder
+            </span>
+          </label>
+          <input
+            type="time"
+            aria-label="Morning reminder time"
+            value={morningTime}
+            onChange={(e) => setMorningTime(e.target.value)}
+            disabled={!morningEnabled}
+            className={morningEnabled ? '' : 'disabled'}
+            style={{
+              padding: 'var(--space-md)',
+              borderRadius: '0',
+              border: '3px solid var(--color-border)',
+              fontSize: 'var(--text-sm)',
+              fontFamily: 'var(--font-pixel)',
+              background: morningEnabled ? 'var(--color-surface)' : 'var(--color-background)',
+              color: morningEnabled ? 'var(--color-text)' : 'var(--color-text-muted)',
+              cursor: morningEnabled ? 'pointer' : 'not-allowed',
+              width: '100%',
+              boxShadow: morningEnabled ? 'inset 3px 3px 0 rgba(45, 61, 45, 0.1)' : 'none'
+            }}
+          />
+        </div>
+
+        <div className="time-input-group">
+          <label style={{
+            display: 'flex',
+            alignItems: 'center',
+            marginBottom: 'var(--space-sm)',
+            fontSize: 'var(--text-sm)',
+            color: 'var(--color-text)',
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+            cursor: afternoonEnabled ? 'pointer' : 'not-allowed'
+          }}>
+            <input
+              type="checkbox"
+              checked={afternoonEnabled}
+              onChange={(e) => setAfternoonEnabled(e.target.checked)}
+              style={{ marginRight: 'var(--space-sm)', cursor: 'pointer' }}
+            />
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}>
+              <span>🌆</span>
+              Afternoon Reminder
+            </span>
+          </label>
+          <input
+            type="time"
+            aria-label="Afternoon reminder time"
+            value={afternoonTime}
+            onChange={(e) => setAfternoonTime(e.target.value)}
+            disabled={!afternoonEnabled}
+            className={afternoonEnabled ? '' : 'disabled'}
+            style={{
+              padding: 'var(--space-md)',
+              borderRadius: '0',
+              border: '3px solid var(--color-border)',
+              fontSize: 'var(--text-sm)',
+              fontFamily: 'var(--font-pixel)',
+              background: afternoonEnabled ? 'var(--color-surface)' : 'var(--color-background)',
+              color: afternoonEnabled ? 'var(--color-text)' : 'var(--color-text-muted)',
+              cursor: afternoonEnabled ? 'pointer' : 'not-allowed',
+              width: '100%',
+              boxShadow: afternoonEnabled ? 'inset 3px 3px 0 rgba(45, 61, 45, 0.1)' : 'none'
+            }}
+          />
+        </div>
+      </div>
+
+      <div style={{ marginTop: 'var(--space-md)' }}>
+        <button
+          onClick={onSave}
+          disabled={!userId}
+          className="btn-primary"
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 'var(--space-sm)',
+            fontSize: 'var(--text-sm)',
+            padding: 'var(--space-md)'
+          }}
+        >
+          <span>💾</span>
+          {saveStatus || 'Save Times'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function NotificationActions({
+  loading,
+  enabled,
+  onEnable,
+  onTest,
+  onDisable,
+}: {
+  loading: boolean;
+  enabled: boolean;
+  onEnable: () => void;
+  onTest: () => void;
+  onDisable: () => void;
+}) {
+  return (
+    <div className="notification-actions" style={{
+      display: 'flex',
+      gap: 'var(--space-md)',
+      flexWrap: 'wrap',
+      marginTop: 'var(--space-md)'
+    }}>
+      {loading ? (
+        <button disabled className="btn-secondary" style={{ minWidth: '140px' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>⏳</span>
+            Processing...
+          </span>
+        </button>
+      ) : !enabled ? (
+        <button onClick={onEnable} className="btn-primary" style={{ minWidth: '140px' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>🔔</span>
+            Enable Reminders
+          </span>
+        </button>
+      ) : (
+        <>
+          <button
+            onClick={onTest}
+            className="btn-secondary"
+            style={{ fontSize: 'var(--text-sm)', minWidth: '120px' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+              <span>🧪</span>
+              Test Now
+            </span>
+          </button>
+          <button
+            onClick={onDisable}
+            className="btn-secondary"
+            style={{
+              fontSize: 'var(--text-sm)',
+              background: 'linear-gradient(180deg, var(--color-error) 0%, #8A5A5A 100%)',
+              minWidth: '140px'
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+              <span>🔕</span>
+              Disable
+            </span>
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 export default function NotificationManager({ userId }: NotificationManagerProps) {
@@ -35,15 +382,16 @@ export default function NotificationManager({ userId }: NotificationManagerProps
   const [afternoonEnabled, setAfternoonEnabled] = useState(true);
   const [saveStatus, setSaveStatus] = useState<string>(""); // For save confirmation feedback
   const [deviceInfo, setDeviceInfo] = useState<string>("");
-
-  const notificationsSupported =
-    typeof window !== "undefined" &&
-    "Notification" in window &&
-    "serviceWorker" in navigator;
+  const notificationsSupported = useSyncExternalStore(
+    subscribeToNotificationSupport,
+    getNotificationSupport,
+    () => false
+  );
 
   // 1. Run once on mount to setup device info, notifications, and service worker
   useEffect(() => {
     if (!notificationsSupported) return;
+    let active = true;
 
     // Detect device and platform
     const detectDevice = () => {
@@ -73,16 +421,20 @@ export default function NotificationManager({ userId }: NotificationManagerProps
       try {
         if ('serviceWorker' in navigator) {
           const registration = await navigator.serviceWorker.register('/sw.js');
+          if (!active) return;
           console.log('✅ Service Worker registered with scope:', registration.scope);
           setSwStatus("Registered");
         }
       } catch (error) {
         console.error('❌ Service Worker registration failed:', error);
-        setSwStatus("Failed");
+        if (active) setSwStatus("Failed");
       }
     };
 
-    registerServiceWorker();
+    void registerServiceWorker();
+    return () => {
+      active = false;
+    };
   }, [notificationsSupported]);
 
   // 2. Fetch subscription and preferences when userId changes
@@ -90,6 +442,7 @@ export default function NotificationManager({ userId }: NotificationManagerProps
     if (!notificationsSupported) return;
 
     if (!userId) return;
+    let active = true;
 
     const renewSubscription = async (subscription: PushSubscription) => {
       try {
@@ -118,6 +471,7 @@ export default function NotificationManager({ userId }: NotificationManagerProps
           .eq("user_id", userId)
           .maybeSingle();
 
+        if (!active) return;
         if (!error && data) {
           setMorningTime(data.morning_time?.substring(0, 5) || "08:00");
           setAfternoonTime(data.afternoon_time?.substring(0, 5) || "19:00");
@@ -137,6 +491,7 @@ export default function NotificationManager({ userId }: NotificationManagerProps
             }, {
               onConflict: 'user_id'
             });
+          if (!active) return;
           if (upsertError) throw upsertError;
         }
       } catch (error) {
@@ -148,7 +503,9 @@ export default function NotificationManager({ userId }: NotificationManagerProps
       try {
         console.log("🔍 Checking subscription status...");
         const registration = await navigator.serviceWorker.ready;
+        if (!active) return;
         const subscription = await registration.pushManager.getSubscription();
+        if (!active) return;
 
         if (subscription) {
           console.log("📱 Found browser subscription:", subscription.endpoint);
@@ -161,6 +518,7 @@ export default function NotificationManager({ userId }: NotificationManagerProps
             .eq("user_id", userId)
             .maybeSingle();
 
+          if (!active) return;
           if (!error && data) {
             console.log("✅ Subscription valid in database");
             setEnabled(true);
@@ -168,6 +526,7 @@ export default function NotificationManager({ userId }: NotificationManagerProps
             // Subscription exists in browser but not in DB - re-save it
             console.log("⚠️ Subscription not in database, re-saving...");
             await renewSubscription(subscription);
+            if (!active) return;
             setEnabled(true);
           }
         } else {
@@ -176,36 +535,36 @@ export default function NotificationManager({ userId }: NotificationManagerProps
         }
 
         // Load user preferences
+        if (!active) return;
         await loadUserPreferences();
       } catch (error) {
-        console.error("Error checking subscription:", error);
+        if (active) console.error("Error checking subscription:", error);
       }
     };
 
-    checkExistingSubscription();
+    void checkExistingSubscription();
+    return () => {
+      active = false;
+    };
   }, [notificationsSupported, userId]);
 
   const saveUserPreferences = async () => {
     if (!userId) return;
 
-    try {
-      const { error } = await supabase
-        .from("user_notification_preferences")
-        .upsert({
-          user_id: userId,
-          morning_time: morningTime + ":00",
-          afternoon_time: afternoonTime + ":00",
-          morning_enabled: morningEnabled,
-          afternoon_enabled: afternoonEnabled,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
-        }, {
-          onConflict: 'user_id'
-        });
+    const { error } = await supabase
+      .from("user_notification_preferences")
+      .upsert({
+        user_id: userId,
+        morning_time: morningTime + ":00",
+        afternoon_time: afternoonTime + ":00",
+        morning_enabled: morningEnabled,
+        afternoon_enabled: afternoonEnabled,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+      }, {
+        onConflict: 'user_id'
+      });
 
-      if (error) throw error;
-    } catch (error) {
-      console.error("Error saving preferences:", error);
-    }
+    if (error) throw error;
   };
 
   // Handler for explicit Save button
@@ -353,11 +712,12 @@ export default function NotificationManager({ userId }: NotificationManagerProps
 
       if (subscription) {
         // Delete from database
-        await supabase
+        const { error } = await supabase
           .from("push_subscriptions")
           .delete()
           .eq("endpoint", subscription.endpoint)
           .eq("user_id", userId);
+        if (error) throw error;
 
         // Unsubscribe from push service
         await subscription.unsubscribe();
@@ -396,308 +756,38 @@ export default function NotificationManager({ userId }: NotificationManagerProps
         </div>
       </div>
 
-      {/* PWA Installation Banner for Mobile */}
-      {deviceInfo && (deviceInfo.includes('iPhone') || deviceInfo.includes('Android')) && (
-        <div style={{
-          marginBottom: 'var(--space-md)',
-          padding: 'var(--space-md)',
-          background: 'linear-gradient(135deg, #FFB84D 0%, #FF9A1F 100%)',
-          border: '3px solid #CC7A00',
-          fontSize: 'var(--text-sm)',
-          color: '#2D3D2D',
-          lineHeight: '1.6',
-          boxShadow: '0 4px 6px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginBottom: 'var(--space-sm)' }}>
-            <span style={{ fontSize: '24px' }}>📲</span>
-            <strong style={{ fontSize: 'var(--text-base)' }}>Install as App for Reliable Notifications</strong>
-          </div>
-          {deviceInfo.includes('iPhone') && (
-            <div style={{ fontSize: 'var(--text-xs)' }}>
-              <strong>iOS:</strong> Tap Share → Add to Home Screen
-              <div style={{ marginTop: 'var(--space-xs)', opacity: 0.9 }}>
-                ⚠️ Notifications only work when installed as PWA, not in Safari browser!
-              </div>
-            </div>
-          )}
-          {deviceInfo.includes('Android') && (
-            <div style={{ fontSize: 'var(--text-xs)' }}>
-              <strong>Android:</strong> Tap ⋮ Menu → Install app / Add to Home screen
-              <div style={{ marginTop: 'var(--space-xs)', opacity: 0.9 }}>
-                ✅ Works in Chrome even when app is closed!
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      <DeviceGuidance deviceInfo={deviceInfo} section="install" />
 
       <p className="text-muted" style={{ marginBottom: 'var(--space-lg)' }}>
         Get gentle reminders to log your pain levels. Choose times that work best for your daily routine.
       </p>
 
-      {/* Status Display */}
-      <div className="notification-status-grid" style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-        gap: 'var(--space-sm)',
-        marginBottom: 'var(--space-lg)'
-      }}>
-        <div className="summary-card">
-          <div className="summary-label">Permission</div>
-          <div className="summary-value" style={{
-            fontSize: 'var(--text-sm)',
-            color: permission === 'granted' ? 'var(--color-success)' : 'var(--color-warning)'
-          }}>
-            {permission === 'granted' ? '✓ Granted' : '✗ Denied'}
-          </div>
-        </div>
-        <div className="summary-card">
-          <div className="summary-label">Service Worker</div>
-          <div className="summary-value" style={{
-            fontSize: 'var(--text-sm)',
-            color: swStatus === 'Registered' ? 'var(--color-success)' : 'var(--color-warning)'
-          }}>
-            {swStatus === 'Registered' ? '✓ Ready' : '✗ Setup'}
-          </div>
-        </div>
-      </div>
+      <NotificationStatus permission={permission} swStatus={swStatus} />
+      <DeviceGuidance deviceInfo={deviceInfo} section="tips" />
 
-      {/* Platform-specific tips */}
-      {deviceInfo.includes('iPhone') && (
-        <div className="notification-help" style={{
-          marginBottom: 'var(--space-lg)',
-          padding: 'var(--space-md)',
-          background: 'linear-gradient(135deg, var(--color-warning) 0%, #FFA726 100%)',
-          border: '2px solid #F57C00',
-          fontSize: 'var(--text-xs)',
-          color: '#FFF',
-          lineHeight: '1.6'
-        }}>
-          <strong style={{ display: 'block', marginBottom: 'var(--space-xs)' }}>🍎 iPhone Users:</strong>
-          Install as PWA: Safari → Share → "Add to Home Screen" → Open from Home Screen (not Safari!)
-        </div>
-      )}
-
-      {deviceInfo.includes('Android') && (
-        <div className="notification-help" style={{
-          marginBottom: 'var(--space-lg)',
-          padding: 'var(--space-md)',
-          background: 'linear-gradient(135deg, var(--color-success) 0%, #66BB6A 100%)',
-          border: '2px solid #43A047',
-          fontSize: 'var(--text-xs)',
-          color: '#FFF',
-          lineHeight: '1.6'
-        }}>
-          <strong style={{ display: 'block', marginBottom: 'var(--space-xs)' }}>🤖 Android Users:</strong>
-          Works great in Chrome! Install as PWA: Chrome → 3-dots → "Add to Home screen"
-        </div>
-      )}
-
-      {/* Time Settings */}
       {enabled && (
-        <div className="notification-time-settings" style={{
-          marginBottom: 'var(--space-lg)',
-          padding: 'var(--space-lg)',
-          background: 'linear-gradient(135deg, var(--color-surface) 0%, var(--color-background) 100%)',
-          border: '3px solid var(--color-border)',
-          boxShadow: 'var(--shadow-pixel-sm)'
-        }}>
-          <h4 style={{
-            marginBottom: 'var(--space-md)',
-            fontSize: 'var(--text-lg)',
-            color: '#111',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-sm)'
-          }}>
-            <span>⏰</span>
-            Reminder Schedule
-          </h4>
-
-          <div className="time-input-grid" style={{
-            display: 'grid',
-            gap: 'var(--space-md)',
-            gridTemplateColumns: '1fr'
-          }}>
-            {/* Morning Reminder */}
-            <div className="time-input-group">
-              <label style={{
-                display: 'flex',
-                alignItems: 'center',
-                marginBottom: 'var(--space-sm)',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--color-text)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                cursor: morningEnabled ? 'pointer' : 'not-allowed'
-              }}>
-                <input
-                  type="checkbox"
-                  checked={morningEnabled}
-                  onChange={(e) => setMorningEnabled(e.target.checked)}
-                  style={{
-                    marginRight: 'var(--space-sm)',
-                    cursor: 'pointer'
-                  }}
-                />
-                <span style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 'var(--space-xs)'
-                }}>
-                  <span>🌅</span>
-                  Morning Reminder
-                </span>
-              </label>
-              <input
-                type="time"
-                value={morningTime}
-                onChange={(e) => setMorningTime(e.target.value)}
-                disabled={!morningEnabled}
-                className={morningEnabled ? '' : 'disabled'}
-                style={{
-                  padding: 'var(--space-md)',
-                  borderRadius: '0',
-                  border: '3px solid var(--color-border)',
-                  fontSize: 'var(--text-sm)',
-                  fontFamily: 'var(--font-pixel)',
-                  background: morningEnabled ? 'var(--color-surface)' : 'var(--color-background)',
-                  color: morningEnabled ? 'var(--color-text)' : 'var(--color-text-muted)',
-                  cursor: morningEnabled ? 'pointer' : 'not-allowed',
-                  width: '100%',
-                  boxShadow: morningEnabled ? 'inset 3px 3px 0 rgba(45, 61, 45, 0.1)' : 'none'
-                }}
-              />
-            </div>
-
-            {/* Afternoon Reminder */}
-            <div className="time-input-group">
-              <label style={{
-                display: 'flex',
-                alignItems: 'center',
-                marginBottom: 'var(--space-sm)',
-                fontSize: 'var(--text-sm)',
-                color: 'var(--color-text)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                cursor: afternoonEnabled ? 'pointer' : 'not-allowed'
-              }}>
-                <input
-                  type="checkbox"
-                  checked={afternoonEnabled}
-                  onChange={(e) => setAfternoonEnabled(e.target.checked)}
-                  style={{
-                    marginRight: 'var(--space-sm)',
-                    cursor: 'pointer'
-                  }}
-                />
-                <span style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 'var(--space-xs)'
-                }}>
-                  <span>🌆</span>
-                  Afternoon Reminder
-                </span>
-              </label>
-              <input
-                type="time"
-                value={afternoonTime}
-                onChange={(e) => setAfternoonTime(e.target.value)}
-                disabled={!afternoonEnabled}
-                className={afternoonEnabled ? '' : 'disabled'}
-                style={{
-                  padding: 'var(--space-md)',
-                  borderRadius: '0',
-                  border: '3px solid var(--color-border)',
-                  fontSize: 'var(--text-sm)',
-                  fontFamily: 'var(--font-pixel)',
-                  background: afternoonEnabled ? 'var(--color-surface)' : 'var(--color-background)',
-                  color: afternoonEnabled ? 'var(--color-text)' : 'var(--color-text-muted)',
-                  cursor: afternoonEnabled ? 'pointer' : 'not-allowed',
-                  width: '100%',
-                  boxShadow: afternoonEnabled ? 'inset 3px 3px 0 rgba(45, 61, 45, 0.1)' : 'none'
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Save Button */}
-          <div style={{ marginTop: 'var(--space-md)' }}>
-            <button
-              onClick={handleSavePreferences}
-              disabled={!userId}
-              className="btn-primary"
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 'var(--space-sm)',
-                fontSize: 'var(--text-sm)',
-                padding: 'var(--space-md)'
-              }}
-            >
-              <span>💾</span>
-              {saveStatus || 'Save Times'}
-            </button>
-          </div>
-        </div>
+        <ReminderSchedule
+          userId={userId}
+          morningTime={morningTime}
+          afternoonTime={afternoonTime}
+          morningEnabled={morningEnabled}
+          afternoonEnabled={afternoonEnabled}
+          saveStatus={saveStatus}
+          setMorningTime={setMorningTime}
+          setAfternoonTime={setAfternoonTime}
+          setMorningEnabled={setMorningEnabled}
+          setAfternoonEnabled={setAfternoonEnabled}
+          onSave={handleSavePreferences}
+        />
       )}
 
-      {/* Action Buttons */}
-      <div className="notification-actions" style={{
-        display: 'flex',
-        gap: 'var(--space-md)',
-        flexWrap: 'wrap',
-        marginTop: 'var(--space-md)'
-      }}>
-        {loading ? (
-          <button disabled className="btn-secondary" style={{ minWidth: '140px' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-              <span>⏳</span>
-              Processing...
-            </span>
-          </button>
-        ) : !enabled ? (
-          <button onClick={enableNotifications} className="btn-primary" style={{ minWidth: '140px' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-              <span>🔔</span>
-              Enable Reminders
-            </span>
-          </button>
-        ) : (
-          <>
-            <button
-              onClick={testNotification}
-              className="btn-secondary"
-              style={{
-                fontSize: 'var(--text-sm)',
-                minWidth: '120px'
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-                <span>🧪</span>
-                Test Now
-              </span>
-            </button>
-            <button
-              onClick={disableNotifications}
-              className="btn-secondary"
-              style={{
-                fontSize: 'var(--text-sm)',
-                background: 'linear-gradient(180deg, var(--color-error) 0%, #8A5A5A 100%)',
-                minWidth: '140px'
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-                <span>🔕</span>
-                Disable
-              </span>
-            </button>
-          </>
-        )}
-      </div>
+      <NotificationActions
+        loading={loading}
+        enabled={enabled}
+        onEnable={enableNotifications}
+        onTest={testNotification}
+        onDisable={disableNotifications}
+      />
 
       {/* Help Text */}
       <div className="notification-help" style={{

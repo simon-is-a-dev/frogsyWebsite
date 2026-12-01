@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   publisher: "Frogsy",
 
   alternates: {
-    canonical: "/",
+    canonical: "https://frogsy-website.vercel.app/",
   },
   openGraph: {
     type: "website",
@@ -77,29 +77,25 @@ export default function RootLayout({
         <meta name="format-detection" content="telephone=no" />
         <meta name="mobile-web-app-capable" content="yes" />
 
-        <script>
+        <Script id="gtag-initialization" strategy="beforeInteractive">
           {`window.dataLayer = window.dataLayer || [];
             function gtag(){window.dataLayer.push(arguments);}
             gtag('js', new Date());`}
-        </script>
+        </Script>
         <Script
           src="https://www.googletagmanager.com/gtm.js?id=GTM-WF76KLBN"
           strategy="afterInteractive"
         />
 
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
+        <Script id="service-worker-registration" strategy="afterInteractive">
+          {`
               if ('serviceWorker' in navigator) {
-                window.addEventListener('load', () => {
-                  navigator.serviceWorker.register('/sw.js')
-                    .then(registration => console.log('SW registered:', registration))
-                    .catch(err => console.log('SW registration failed:', err));
-                });
+                navigator.serviceWorker.register('/sw.js')
+                  .then(registration => console.log('SW registered:', registration))
+                  .catch(err => console.log('SW registration failed:', err));
               }
-            `,
-          }}
-        />
+            `}
+        </Script>
       </head>
       <body
         className={`${PixelFont.variable} antialiased`}
